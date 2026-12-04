@@ -63,7 +63,7 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
         </div>
       </div>
       {open && (
-        <div data-popover="states" role="group" aria-label={t(lang, "chooseState")} className="sheet glass r-sheet absolute left-0 top-full z-20 mt-2 max-h-[min(32rem,calc(100dvh-9rem))] w-[min(22rem,calc(100vw-6rem))] overflow-y-auto p-2" style={{ background: "var(--glass-bg-solid)" }}>
+        <div data-popover="states" role="group" aria-label={t(lang, "chooseState")} className="sheet glass r-sheet absolute left-0 top-full z-30 mt-2 max-h-[min(32rem,calc(100dvh-9rem))] w-[min(22rem,calc(100vw-7rem))] overflow-y-auto p-2" style={{ background: "var(--glass-bg-solid)" }}>
           <button type="button" className="btn w-full !justify-start gap-2" onClick={() => { setOpen(false); onNearMe(); }}><LocateFixed size={16} aria-hidden />{t(lang, "nearMe")}</button>
           {ZONE_IDS.map((z: ZoneId) => (
             <div key={z} className="mt-1">

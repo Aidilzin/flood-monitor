@@ -57,7 +57,7 @@ export function Dock(p: Props) {
   return (
     <div className="relative flex w-full flex-col gap-1">
       {age.level === "stale" && (
-        <p role="status" className="glass r-dock flex items-start gap-2 px-3 py-2 text-[13px] font-medium leading-snug"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />{t(p.lang, "staleBanner").replace("{age}", ageStr)}</p>
+        <p role="status" className="glass r-dock flex items-start gap-2 px-3 py-2 text-[13px] font-medium leading-snug"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />{t(p.lang, "staleBanner").replace("{age}", ageStr.replace(/\s*(ago|lalu)$/, ""))}</p>
       )}
       {filters && (
         <div data-popover="filters" className="sheet glass r-sheet absolute bottom-full left-0 mb-2 max-h-[calc(100dvh-24rem)] w-[min(22rem,calc(100vw-6.5rem))] overflow-y-auto p-4 md:max-h-[60vh]" role="group" aria-label={t(p.lang, "filters")}>
@@ -113,8 +113,8 @@ export function Dock(p: Props) {
             <div role="status" aria-live="polite" className="num order-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 pl-2 pr-1 md:order-1 md:flex-none" style={{ ["--live" as string]: age.level === "fresh" ? "var(--st-normal)" : "var(--fui-ink-faint)" }}>
               {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <Clock size={14} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />}
               <span className="flex flex-col leading-tight">
-                <span className="text-[13px] font-semibold">{fmtMyt(m.jps_last_sync_utc)} MYT</span>
-                <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{t(p.lang, "updated")} {ageStr}</span>
+                <span className="text-[13px] font-semibold">{t(p.lang, "dataAsOf")} {fmtMyt(m.jps_last_sync_utc)} MYT</span>
+                {age.level !== "stale" && <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{t(p.lang, "updated")} {ageStr}</span>}
               </span>
             </div>
           ) : <span className="lbl order-2 px-2 md:order-1">{p.error ? t(p.lang, "offline") : t(p.lang, "loading")}</span>}

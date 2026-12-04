@@ -81,6 +81,9 @@ const freshRadar = (): RadarState => ({ n: 0, shown: -1, loaded: new Set(), adde
 /** Malaysia plus a margin: radar tiles outside it are never requested. */
 const RADAR_BOUNDS: [number, number, number, number] = [98, -1, 121, 9.5];
 
+/** Green gauges fade and shrink when zoomed out so the ~1,300 of them do not drown the few that need attention. */
+const NORMAL_OPACITY = ["interpolate", ["linear"], ["zoom"], 5, 0.3, 9, 0.7] as never;
+const NORMAL_RADIUS = ["interpolate", ["linear"], ["zoom"], 5, 2.2, 8, 3.6, 10, 5, 14, 6.5] as never;
 const STATUS_LAYERS = [
   { id: "st-normal", status: "NORMAL", color: "#10b981", opacity: 0.7, base: 5, halo: 1 },
   { id: "st-alert", status: "ALERT", color: "#eab308", opacity: 1, base: 7.5, halo: 1.5 },
@@ -194,7 +197,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     const st = latest.current.stale;
     for (const l of STATUS_LAYERS) {
       if (!map.getLayer(l.id)) continue;
-      const o = st ? (l.status === "NORMAL" ? 0.12 : 0.45) : l.opacity;
+      const o = st ? (l.status === "NORMAL" ? 0.12 : 0.45) : l.status === "NORMAL" ? NORMAL_OPACITY : l.opacity;
       map.setPaintProperty(l.id, "circle-opacity", o);
       map.setPaintProperty(l.id, "circle-stroke-opacity", st ? (l.status === "NORMAL" ? 0.7 : 0.45) : l.opacity);
       if (l.status === "NORMAL") { map.setPaintProperty(l.id, "circle-stroke-color", st ? l.color : PALETTE[latest.current.theme].halo); map.setPaintProperty(l.id, "circle-stroke-width", st ? 1.5 : l.halo); }
@@ -278,7 +281,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 12, 6], "circle-color": "#94a3b8", "circle-opacity": 0.6, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
     // Strict z-order, bottom to top: normal < alert < warning < danger (the animated ripple is a DOM marker) < selection ring < report clusters (DOM markers).
     const add = (l: (typeof STATUS_LAYERS)[number]) => map.addLayer({ id: l.id, type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], l.status]],
-      paint: { "circle-radius": radius(l.base), "circle-color": l.color, "circle-opacity": l.opacity, "circle-stroke-width": l.halo, "circle-stroke-color": pal.halo, "circle-stroke-opacity": l.opacity } });
+      paint: { "circle-radius": l.status === "NORMAL" ? NORMAL_RADIUS : radius(l.base), "circle-color": l.color, "circle-opacity": l.status === "NORMAL" ? NORMAL_OPACITY : l.opacity, "circle-stroke-width": l.halo, "circle-stroke-color": pal.halo, "circle-stroke-opacity": l.opacity } });
     add(STATUS_LAYERS[0]); add(STATUS_LAYERS[1]); add(STATUS_LAYERS[2]);
     add(STATUS_LAYERS[3]);
     // Second cue besides hue (colour-blind safe): warning gets a small inner dot, danger a larger one.

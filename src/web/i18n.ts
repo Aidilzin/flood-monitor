@@ -91,6 +91,7 @@ const dict = {
   nationwide: { en: "nationwide", bm: "seluruh negara" },
   jumpNearest: { en: "jump to the nearest", bm: "pergi ke yang terdekat" },
   alertsIn: { en: "Alerts in", bm: "Amaran di" },
+  dataAsOf: { en: "Data as of", bm: "Data pada" },
   updated: { en: "Updated", bm: "Dikemas kini" },
   staleWord: { en: "Stale", bm: "Tidak terkini" },
   justNow: { en: "just now", bm: "sebentar tadi" },
