@@ -4,6 +4,7 @@ export type Lang = "en" | "bm";
 
 const dict = {
   title: { en: "Malaysia Flood Monitor", bm: "Pemantau Banjir Malaysia" },
+  brand: { en: "Flood Monitor", bm: "Pantau Banjir" },
   report: { en: "Report Flood", bm: "Lapor Banjir" },
   radar: { en: "Rain radar", bm: "Radar hujan" },
   radarShort: { en: "Radar", bm: "Radar" },

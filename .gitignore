@@ -5,3 +5,8 @@ dist
 worker-configuration.d.ts
 *.tsbuildinfo
 node_modules
+
+# Agent skills and tooling state (installed per machine)
+.agents/
+.claude/
+skills-lock.json

@@ -39,12 +39,12 @@ export function DiffDeltaPill({
         alignItems: "center",
         gap: 6,
         padding: "4px 9px",
-        borderRadius: 3,
+        borderRadius: 9999,
         border: `1px solid color-mix(in srgb, ${tone} 42%, transparent)`,
         background: `color-mix(in srgb, ${tone} 11%, transparent)`,
         color: tone,
         fontFamily: "var(--font-mono, monospace)",
-        fontSize: 11,
+        fontSize: 12,
         fontWeight: 600,
         fontVariantNumeric: "tabular-nums",
         maxWidth: "100%",
@@ -95,8 +95,7 @@ export function DiffDeltaPill({
       {label && (
         <span
           style={{
-            fontSize: 9.5,
-            letterSpacing: "0.06em",
+            fontSize: 12,
             opacity: 0.82,
             color: "var(--tel-muted, currentColor)",
           }}

@@ -2,6 +2,7 @@ import { ArrowLeft, Crosshair, Loader2, LocateFixed, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fetchConfig, postReport } from "../api";
 import { DEPTH_LABEL, t, type Lang } from "../i18n";
+import { useDialog } from "../useDialog";
 import type { MapHandle } from "./MapView";
 
 declare global {
@@ -52,12 +53,16 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState<string | null>(null);
   const [done, setDone] = useState<string | null>(null);
+  const [tsFail, setTsFail] = useState(false);
+  const [tsTry, setTsTry] = useState(0);
   const tsEl = useRef<HTMLDivElement>(null);
   const tsId = useRef<string | null>(null);
   const bar = useRef<HTMLElement>(null);
+  useDialog(bar, onClose);
 
   // Tell the map how much of its bottom edge the step-1 bar covers, so the crosshair sits in the visible part.
-  useEffect(() => { onInset(step === 1 && bar.current ? bar.current.offsetHeight : 0); return () => onInset(0); }, [step, gps, err, onInset]);
+  // Only the mobile bottom bar covers the map; on desktop the panel sits beside it.
+  useEffect(() => { const mobile = matchMedia("(max-width: 767px)").matches; onInset(step === 1 && mobile && bar.current ? bar.current.offsetHeight + 8 : 0); return () => onInset(0); }, [step, gps, err, onInset]);
 
   useEffect(() => {
     if (step !== 2) return;
@@ -67,9 +72,10 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
       tsId.current = window.turnstile.render(tsEl.current, {
         sitekey: cfg.turnstileSiteKey, callback: (tk: string) => setToken(tk), "expired-callback": () => setToken(null), "error-callback": () => setToken(null),
       });
-    }).catch((e: Error) => setErr(e.message));
+      setTsFail(false);
+    }).catch((e: Error) => { console.error(e); setTsFail(true); });
     return () => { dead = true; if (tsId.current) { window.turnstile?.remove(tsId.current); tsId.current = null; } };
-  }, [step]);
+  }, [step, tsTry]);
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   function useGps() {
@@ -94,63 +100,67 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     f.set("cf-turnstile-response", token);
     if (photo) f.set("image", photo, photo.type === "image/webp" ? "photo.webp" : "photo.jpg");
     try { const r = await postReport(f); setDone(r.summary); onDone(); }
-    catch (e) { setErr((e as Error).message); if (tsId.current) { window.turnstile?.reset(tsId.current); setToken(null); } }
+    catch (e) { setErr((e as Error).message || "Couldn’t send your report. Please try again."); if (tsId.current) { window.turnstile?.reset(tsId.current); setToken(null); } }
     finally { setBusy(false); }
   }
 
-  const shell = "hud hud-solid sheet absolute inset-x-0 bottom-0 z-30 flex flex-col rounded-b-none md:inset-y-2 md:bottom-2 md:left-2 md:right-auto md:w-[24rem] md:rounded-b";
+  const shell = "sheet glass r-sheet absolute inset-x-3 bottom-3 z-30 flex flex-col md:inset-x-auto md:right-[4.75rem] md:w-[24rem]";
 
   if (step === 1) {
     return (
-      <section ref={bar} role="dialog" aria-label={t(lang, "report")} className={`${shell} gap-2 px-3 pt-2 safe-bottom md:inset-y-auto md:bottom-2`}>
-        <div className="flex items-center justify-between"><h2 className="text-base font-bold">{t(lang, "report")}</h2>
-          <button type="button" onClick={onClose} aria-label="Cancel report" className="btn !px-0"><X size={20} aria-hidden /></button></div>
-        <button type="button" onClick={useGps} disabled={gps === "busy"} className="btn w-full border-[var(--fui-signal-active)]">
+      <section ref={bar} role="dialog" aria-label={t(lang, "report")} className={`${shell} gap-3 p-4 md:bottom-3`} style={{ background: "var(--glass-bg-solid)" }}>
+        <div className="flex items-center justify-between"><h2 tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">{t(lang, "report")}</h2>
+          <button type="button" onClick={onClose} aria-label="Cancel report" className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button></div>
+        <button type="button" onClick={useGps} disabled={gps === "busy"} className="btn w-full border-[var(--fui-border-strong)]">
           {gps === "busy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <LocateFixed size={18} aria-hidden />}{t(lang, "useGps")}
         </button>
         <p className="flex items-start gap-2 text-xs leading-snug text-[var(--fui-ink-muted)]"><Crosshair size={14} className="mt-0.5 shrink-0" aria-hidden />
           {gps === "err" ? "GPS unavailable. " : gps === "ok" ? "Location set from GPS. " : ""}{t(lang, "crosshair")}</p>
-        <button type="button" className="btn btn-primary w-full" onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
+        <button type="button" className="btn btn-primary w-full !min-h-12" onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
       </section>
     );
   }
 
   return (
-    <section role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[82%] md:max-h-none`}>
-      <div className="flex items-center justify-between px-3 pt-2">
+    <section ref={bar} role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[60%] md:top-3 md:bottom-3 md:max-h-none`} style={{ background: "var(--glass-bg-solid)" }}>
+      <div className="flex items-center justify-between px-4 pt-3">
         <button type="button" onClick={() => setStep(1)} className="btn !px-2 text-xs"><ArrowLeft size={16} aria-hidden />{t(lang, "changeLocation")}</button>
-        <button type="button" onClick={onClose} aria-label="Close" className="btn !px-0"><X size={20} aria-hidden /></button>
+        <button type="button" onClick={onClose} aria-label="Close" className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
       </div>
       {done ? (
         <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">OK</button></div>
       ) : (
         <>
-          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-3 pb-2">
-            <p className="mono mt-1 text-xs text-[var(--fui-ink-muted)]">📍 {pos?.lat.toFixed(5)}, {pos?.lng.toFixed(5)}</p>
+          <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">
+            <p className="mono mt-1 text-xs text-[var(--fui-ink-muted)]">{pos?.lat.toFixed(5)}, {pos?.lng.toFixed(5)}</p>
             <fieldset className="mt-2"><legend className="text-sm font-semibold">{t(lang, "depth")}</legend>
               <div className="mt-2 grid grid-cols-2 gap-2">
                 {Object.entries(DEPTH_LABEL).map(([k, v]) => (
-                  <label key={k} className={`flex min-h-[64px] cursor-pointer flex-col justify-center border-2 p-2 text-sm ${depth === k ? "border-[var(--fui-signal-active)] bg-[#0c4a6e]" : "border-[var(--fui-border-strong)] bg-[var(--fui-elevated)]"}`}>
+                  <label key={k} data-on={depth === k} className="depth-opt">
                     <input type="radio" name="depth" value={k} checked={depth === k} onChange={() => setDepth(k)} className="sr-only" />
-                    <span className="font-semibold">{v.en}</span><span className="text-xs text-[var(--fui-ink-muted)]">{v.bm}</span><span className="text-[11px] text-[var(--fui-ink-muted)]">{v.hint}</span>
+                    <span className="font-semibold">{lang === "bm" ? v.bm : v.en}</span><span className="text-xs text-[var(--fui-ink-muted)]">{lang === "bm" ? v.en : v.bm}</span>{depth === k && <span className="text-xs text-[var(--fui-ink-muted)]">{v.hint}</span>}
                   </label>
                 ))}
               </div>
             </fieldset>
             <label className="mt-3 block text-sm font-semibold">{t(lang, "photo")}
-              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void onFile(e.target.files?.[0])} className="mt-1 block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:border-0 file:bg-[var(--fui-elevated)] file:px-3 file:text-[var(--fui-ink)]" />
+              <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void onFile(e.target.files?.[0])} className="mt-1 block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-[var(--fui-elevated)] file:px-3 file:text-[var(--fui-ink)]" />
             </label>
-            {preview && <img src={preview} alt="Preview of the photo you will upload" className="mt-2 max-h-28 rounded-sm" />}
+            {preview && <img src={preview} alt="Preview of the photo you will upload" className="mt-2 max-h-28 rounded-lg" />}
             <label className="mt-3 block text-sm font-semibold">{t(lang, "notes")}
-              <textarea value={note} maxLength={280} onChange={(e) => setNote(e.target.value)} rows={2} className="mt-1 block w-full border border-[var(--fui-border-strong)] bg-[var(--fui-elevated)] p-2 text-sm font-normal text-[var(--fui-ink)]" />
+              <textarea value={note} maxLength={280} onChange={(e) => setNote(e.target.value)} rows={2} className="field mt-1 font-normal" />
             </label>
-            <p className="mt-1 text-[11px] leading-snug text-[var(--fui-ink-muted)]">No name, phone or email is collected. Photos are resized and stripped of location metadata in your browser.</p>
+            <p className="mt-1 text-xs leading-snug text-[var(--fui-ink-muted)]">No name, phone or email is collected. Photos are resized and stripped of location metadata in your browser.</p>
             <div ref={tsEl} className="mt-3 min-h-[65px]" />
-            <p className="mt-2 border-l-2 border-[var(--st-alert)] bg-[var(--fui-elevated)] p-2 text-xs leading-snug">{t(lang, "disclaimer")}</p>
-            {err && <p role="alert" className="mt-2 text-sm font-semibold text-[var(--st-danger)]">{err}</p>}
+            <p className="mt-3 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug">{t(lang, "disclaimer")}</p>
           </div>
-          <div className="border-t border-[var(--fui-border-strong)] px-3 pt-2 safe-bottom">
-            <button type="button" onClick={() => void submit()} disabled={!depth || !token || busy} className="btn btn-primary w-full">
+          <div className="border-t border-[var(--fui-border)] px-4 pt-3 safe-bottom">
+            {err && <p role="alert" className="mb-2 text-sm font-semibold text-[var(--st-danger)]">{err}</p>}
+            {tsFail ? (
+              <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-sm"><span className="font-medium text-[var(--st-danger)]">Couldn’t load the security check. Check your connection.</span>
+                <button type="button" className="btn shrink-0 text-sm" onClick={() => { setTsFail(false); setTsTry((n) => n + 1); }}>Try again</button></div>
+            ) : (!depth || !token) && !busy ? <p role="status" className="mb-2 text-sm text-[var(--fui-ink-muted)]">{!depth ? "Choose how deep the water is to continue." : "Complete the security check above to continue."}</p> : null}
+            <button type="button" onClick={() => void submit()} disabled={!depth || !token || busy} className="btn btn-primary w-full !min-h-12">
               {busy && <Loader2 className="animate-spin" size={18} aria-hidden />}{t(lang, "submit")}
             </button>
           </div>

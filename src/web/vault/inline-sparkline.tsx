@@ -73,18 +73,18 @@ export function InlineSparkline({
           justifyContent: "space-between",
           gap: 8,
           marginBottom: 4,
-          fontSize: 11,
+          fontSize: 12,
         }}
       >
         <span
           style={{
-            fontFamily: "var(--font-mono, monospace)",
-            fontSize: 10,
-            letterSpacing: "0.06em",
+            fontFamily: "var(--font-sans, system-ui)",
+            fontSize: 12,
+            fontWeight: 500,
             color: "var(--tel-muted, var(--fui-ink-muted, currentColor))",
           }}
         >
-          {label} {hoverIdx !== null ? `· PT #${hoverIdx + 1}` : "· LIVE"}
+          {label} {hoverIdx !== null ? `· reading ${hoverIdx + 1}` : "· latest"}
         </span>
         <strong
           style={{
