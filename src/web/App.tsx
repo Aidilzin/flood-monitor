@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REGIONS } from "../shared/constants";
 import { fetchRadar, fetchSnapshot } from "./api";
 import { Banner } from "./components/Banner";
-import { Dock, type Attention, type Severity } from "./components/Dock";
+import { dataAge, Dock, type Attention, type Severity } from "./components/Dock";
 import { Drawer } from "./components/Drawer";
 import { InfoChip } from "./components/InfoChip";
 import { MapView, type MapHandle } from "./components/MapView";
@@ -80,7 +80,8 @@ export default function App() {
   }, [scoped, userPos]);
 
   function open(f: (typeof scoped)[number]) {
-    map.current?.flyToPoint(f.geometry.coordinates[0], f.geometry.coordinates[1], 12);
+    // On a phone the details sheet covers the lower half of the map: centre the gauge in what is left above it.
+    map.current?.flyToPoint(f.geometry.coordinates[0], f.geometry.coordinates[1], 12, innerWidth < 768 ? Math.round(innerHeight * 0.52) : undefined);
     setSel({ kind: "station", props: f.properties });
   }
   /** Quick-jump: nearest gauge of that severity inside the region in view, then the next nearest on each further tap. */
@@ -144,7 +145,7 @@ export default function App() {
         )}
       </div>
 
-      <Drawer sel={sel} lang={lang} onClose={() => setSel(null)} />
+      <Drawer sel={sel} lang={lang} ageLevel={dataAge(bundle?.meta.jps_last_sync_utc).level} onClose={() => setSel(null)} />
       {reporting && <ReportModal lang={lang} map={map} inset={inset} onInset={setInset} onClose={() => setReporting(false)} onDone={() => { setTimeout(() => void load(true), 800); }} />}
     </div>
   );

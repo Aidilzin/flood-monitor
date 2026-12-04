@@ -1,4 +1,4 @@
-import { AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
+import { ChevronRight, AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
 import { fetchHistory } from "../api";
@@ -23,7 +23,7 @@ const HEALTH: Record<string, { color: string; icon: ReactNode; key: Key }> = {
 };
 const Chip = ({ s, label }: { s: { color: string; icon: ReactNode }; label: string }) => <span className="chip" style={{ color: s.color }}>{s.icon}{label}</span>;
 
-export function Drawer({ sel, lang, onClose }: { sel: Selection | null; lang: Lang; onClose: () => void }) {
+export function Drawer({ sel, lang, ageLevel, onClose }: { sel: Selection | null; lang: Lang; ageLevel: "fresh" | "late" | "stale"; onClose: () => void }) {
   const [dy, setDy] = useState(0);
   const y0 = useRef<number | null>(null);
   const box = useRef<HTMLElement>(null);
@@ -37,16 +37,16 @@ export function Drawer({ sel, lang, onClose }: { sel: Selection | null; lang: La
   const urgent = sel.kind === "station" && (sel.props.status === "DANGER" || sel.props.status === "WARNING");
   return (
     <aside ref={box} role="dialog" aria-label={t(lang, sel.kind === "station" ? "gaugeDetails" : "clusterDetails")}
-      className="sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[54%] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
-      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--glass-bg-solid)" }}>
+      className="sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(68%,calc(100dvh-17.5rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
+      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--fui-surface)" }}>
       <div className="md:hidden touch-none py-2" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="grab" /></div>
       <div className="flex items-center justify-between">
         <span className="lbl">{t(lang, sel.kind === "station" ? "riverGauge" : "communityReport")}</span>
         <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
       </div>
-      {sel.kind === "station" ? <StationPanel p={sel.props} lang={lang} /> : <ClusterPanel p={sel.props} lang={lang} />}
+      {sel.kind === "station" ? <StationPanel p={sel.props} lang={lang} ageLevel={ageLevel} /> : <ClusterPanel p={sel.props} lang={lang} />}
       {/* The safe action stays on screen however far the sheet is scrolled. */}
-      <div className="sticky bottom-0 -mx-5 mt-4 border-t border-[var(--fui-border)] px-5 pt-3" style={{ background: "var(--glass-bg-solid)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", display: urgent ? undefined : "none" }}>
+      <div className="sticky bottom-0 -mx-5 mt-4 border-t border-[var(--fui-border)] px-5 pt-3" style={{ background: "var(--fui-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", display: urgent ? undefined : "none" }}>
         {urgent && <Emergency lang={lang} className="w-full" />}
       </div>
       {!urgent && <div style={{ height: "max(1.25rem, env(safe-area-inset-bottom))" }} />}
@@ -70,15 +70,15 @@ function LevelBar({ p, lang }: { p: StationProps; lang: Lang }) {
       <ul className="mono mt-2.5 flex flex-wrap gap-x-3 gap-y-0.5 text-xs">
         {marks.length ? marks.map(([name, v, color]) => <li key={name} className="flex items-center gap-1" style={{ color }}><span className="inline-block h-2 w-2 rounded-full" style={{ background: color }} aria-hidden />{name} {t(lang, "levelWord")} {v} m</li>) : <li className="text-[var(--fui-ink-muted)]">{t(lang, "noThresholds")}</li>}
       </ul>
-      <details className="mt-1 text-xs text-[var(--fui-ink-muted)]">
-        <summary className="flex min-h-11 cursor-pointer items-center font-medium">{t(lang, "howLevels")}</summary>
+      <details className="group mt-1 text-xs text-[var(--fui-ink-muted)]">
+        <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-medium"><ChevronRight size={14} aria-hidden className="transition-transform group-open:rotate-90" />{t(lang, "howLevels")}</summary>
         <p className="leading-snug">{t(lang, "howLevelsBody")}</p>
       </details>
     </div>
   );
 }
 
-function StatusBand({ p, lang }: { p: StationProps; lang: Lang }) {
+function StatusBand({ p, lang, old }: { p: StationProps; lang: Lang; old: boolean }) {
   const st = STATUS[p.status];
   if (!st || p.status === "UNKNOWN" || p.level == null) return null;
   const thr = p.status === "ALERT" ? p.alert : p.status === "WARNING" ? p.warning : p.status === "DANGER" ? p.danger : p.normal;
@@ -89,12 +89,14 @@ function StatusBand({ p, lang }: { p: StationProps; lang: Lang }) {
     : lang === "bm" ? `${name}: ${t(lang, "levelWord")} dicapai.` : `${name} level reached.`;
   return (
     <div role="status" className="mt-3 flex items-start gap-2 rounded-xl p-3 text-sm font-semibold leading-snug" style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${st.color} 35%, transparent)` }}>
-      <span className="mt-0.5 shrink-0">{st.icon}</span><span>{text}</span>
+      <span className="mt-0.5 shrink-0">{st.icon}</span><span>{text}{old && p.updated ? ` (${t(lang, "asOf")} ${fmtMyt(p.updated, true)} MYT)` : ""}</span>
     </div>
   );
 }
 
-function StationPanel({ p, lang }: { p: StationProps; lang: Lang }) {
+function StationPanel({ p, lang, ageLevel }: { p: StationProps; lang: Lang; ageLevel: "fresh" | "late" | "stale" }) {
+  // A gauge is only as live as the snapshot it came from: a stalled sync must not leave a green "Live" chip.
+  const health = p.health === "LIVE" && ageLevel !== "fresh" ? "STALE" : p.health;
   const [hist, setHist] = useState<{ t: string; v: number }[] | null | "error">(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
@@ -112,14 +114,14 @@ function StationPanel({ p, lang }: { p: StationProps; lang: Lang }) {
         <h2 tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight outline-none">{p.name}</h2>
         <p className="mt-0.5 text-sm text-[var(--fui-ink-muted)]">{[p.district, p.state].filter(Boolean).join(", ")}</p>
       </div>
-      <StatusBand p={p} lang={lang} />
-      <div className="mt-3 flex flex-wrap gap-2"><Chip s={HEALTH[p.health]!} label={t(lang, HEALTH[p.health]!.key)} /><Chip s={STATUS[p.status]!} label={t(lang, STATUS[p.status]!.key)} /></div>
+      <StatusBand p={p} lang={lang} old={ageLevel !== "fresh"} />
+      <div className="mt-3 flex flex-wrap gap-2"><Chip s={HEALTH[health]!} label={t(lang, HEALTH[health]!.key)} /><Chip s={STATUS[p.status]!} label={t(lang, STATUS[p.status]!.key)} /></div>
       {p.reason && <p className="mt-3 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug">{p.reason}</p>}
       <p className="mono mt-4 text-4xl font-semibold tracking-tight">{p.level != null ? p.level.toFixed(2) : "—"}<span className="ml-1 text-base text-[var(--fui-ink-muted)]">m</span></p>
       <LevelBar p={p} lang={lang} />
       <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
         {trend && <div><dt className="lbl">{t(lang, "waterLevel")}</dt><dd className="flex items-center gap-1 font-medium"><TrendIcon size={16} aria-hidden />{trend}</dd></div>}
-        {rise != null && <div><dt className="lbl">{t(lang, "changePerHour")}</dt><dd><DiffDeltaPill delta={`${rise > 0 ? "+" : ""}${rise.toFixed(2)} m/hr`} label="" polarity={rise > 0.02 ? "negative" : rise < -0.02 ? "positive" : "neutral"} direction={rise > 0.02 ? "up" : rise < -0.02 ? "down" : "flat"} /></dd></div>}
+        {rise != null && Math.abs(rise) >= 0.005 && <div><dt className="lbl">{t(lang, "changePerHour")}</dt><dd><DiffDeltaPill delta={`${rise > 0 ? "+" : ""}${rise.toFixed(2)} m/hr`} label="" polarity={rise > 0.02 ? "negative" : rise < -0.02 ? "positive" : "neutral"} direction={rise > 0.02 ? "up" : rise < -0.02 ? "down" : "flat"} /></dd></div>}
         {p.etaMin != null && <div className="col-span-2"><dt className="lbl">{t(lang, "etaTitle")}</dt><dd className="mono">{t(lang, "etaAbout")} {Math.floor(p.etaMin / 60)} {t(lang, "hrAgo")} {p.etaMin % 60} min {t(lang, "etaRate")}</dd></div>}
         {p.rain1h != null && <div><dt className="lbl">{t(lang, "rainHour")}</dt><dd className="mono">{p.rain1h} mm</dd></div>}
         <div className="col-span-2"><dt className="lbl">{t(lang, "lastReading")}</dt><dd className="mono">{fmtMyt(p.updated, true)} MYT</dd></div>
@@ -128,7 +130,7 @@ function StationPanel({ p, lang }: { p: StationProps; lang: Lang }) {
       {hist === null ? <p className="text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
         : hist === "error" ? <p className="flex items-center gap-2 text-xs text-[var(--fui-ink-muted)]">{t(lang, "historyError")}<button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "tryAgain")}</button></p>
         : hist.length >= 2 ? <InlineSparkline data={hist.map((h) => h.v)} label={t(lang, "waterLevel")} unit=" m" height={80} />
-        : <p className="text-xs leading-snug text-[var(--fui-ink-muted)]">{hist.length ? t(lang, "oneReading") : t(lang, "historyScope")}</p>}
+        : <p className="text-xs leading-snug text-[var(--fui-ink-muted)]">{hist.length ? t(lang, "oneReading") : ["SELANGOR", "KUALA LUMPUR", "PUTRAJAYA"].includes(p.state.toUpperCase()) ? t(lang, "noReadings6h") : t(lang, "historyScope")}</p>}
     </div>
   );
 }

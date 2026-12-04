@@ -14,7 +14,7 @@ export function UtilityRail({ map, lang, onLang, theme, onTheme, onError, onLoca
   return (
     <div className="glass r-dock flex flex-col items-center p-0.5" role="toolbar" aria-label={t(lang, "mapControls")} aria-orientation="vertical">
       <button type="button" onClick={onLang} className="btn rail-btn num flex-col !gap-0 text-xs leading-tight" aria-label={lang === "en" ? "Tukar bahasa kepada Bahasa Malaysia" : "Switch language to English"} title={t(lang, "langTitle")}>
-        <span className={lang === "en" ? "font-bold" : "font-normal text-[var(--fui-ink-muted)]"}>EN</span><span className={lang === "bm" ? "font-bold" : "font-normal text-[var(--fui-ink-muted)]"}>BM</span>
+        <span className={`rounded px-1 ${lang === "en" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>EN</span><span className={`rounded px-1 ${lang === "bm" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>BM</span>
       </button>
       <button type="button" onClick={onTheme} className="btn rail-btn" aria-label={t(lang, theme === "light" ? "switchToDark" : "switchToLight")} title={t(lang, theme === "light" ? "toDark" : "toLight")}>{theme === "light" ? <Moon size={18} aria-hidden /> : <Sun size={18} aria-hidden />}</button>
       <div className="rail-sep w-8" />

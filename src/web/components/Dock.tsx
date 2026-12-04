@@ -117,7 +117,7 @@ export function Dock(p: Props) {
               {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <Clock size={14} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />}
               <span className="flex flex-col leading-tight">
                 <span className="text-[13px] font-semibold">{fmtMyt(m.jps_last_sync_utc)} MYT</span>
-                <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{age.level === "stale" ? `${t(p.lang, "staleWord")} · ` : `${t(p.lang, "updated")} `}{ageStr}</span>
+                <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{t(p.lang, "updated")} {ageStr}</span>
               </span>
             </div>
           ) : <span className="lbl order-2 px-2 md:order-1">{p.error ? t(p.lang, "offline") : t(p.lang, "loading")}</span>}

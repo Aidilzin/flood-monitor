@@ -12,7 +12,7 @@ maplibregl.setWorkerUrl(workerUrl);
 export type { RegionKey };
 export interface MapHandle {
   flyToRegion(r: RegionKey): void;
-  flyToPoint(lng: number, lat: number, zoom?: number): void;
+  flyToPoint(lng: number, lat: number, zoom?: number, bottomPad?: number): void;
   /** Location under the crosshair (accounts for the bottom bar covering part of the map). */
   crosshairPoint(): { lat: number; lng: number };
   center(): { lng: number; lat: number };
@@ -101,7 +101,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
       const reg = REGIONS[r];
       m.flyTo({ center: reg.center, zoom: reg.zoom, essential: true });
     },
-    flyToPoint(lng, lat, zoom = 15) { const m = mapRef.current; if (m) m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), zoom), padding: { bottom: insetRef.current }, essential: true }); },
+    flyToPoint(lng, lat, zoom = 15, bottomPad) { const m = mapRef.current; if (m) m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), zoom), padding: { bottom: bottomPad ?? insetRef.current }, essential: true }); },
     crosshairPoint() {
       const m = mapRef.current!, box_ = box.current!;
       const p = m.unproject([box_.clientWidth / 2, (box_.clientHeight - insetRef.current) / 2]);

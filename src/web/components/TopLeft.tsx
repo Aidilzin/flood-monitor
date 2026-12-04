@@ -1,4 +1,4 @@
-import { ChevronDown, CloudLightning, Waves } from "lucide-react";
+import { ChevronDown, CloudLightning, Waves, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import { REGION_KEYS as KEYS } from "../regions";
 import { fmtMyt } from "../../shared/time";
@@ -52,14 +52,15 @@ export function WarningChip({ warnings, lang }: { warnings: WarningItem[]; lang:
         style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
         <CloudLightning size={16} aria-hidden className="shrink-0" style={{ color: "var(--wx)" }} />
         <span className="num shrink-0 max-[419px]:hidden">{label}</span>
-        <span className="num hidden shrink-0 max-[419px]:inline" aria-hidden>{n}</span>
+        <span className="num hidden shrink-0 max-[419px]:inline" aria-hidden>{n} MET</span>
         <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div id="warn-panel" className="sheet r-sheet glass max-h-[50vh] w-full space-y-3 overflow-y-auto border-l-4 p-4" style={{ borderLeftColor: "var(--wx)", background: "var(--glass-bg-solid)" }}>
+        <div id="warn-panel" className="sheet r-sheet glass relative max-h-[50vh] w-full space-y-3 overflow-y-auto border-l-4 p-4" style={{ borderLeftColor: "var(--wx)", background: "var(--glass-bg-solid)" }}>
+          <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeWarning")}><X size={16} aria-hidden /></button>
           {warnings.map((w) => (
             <article key={w.id}>
-              <h2 className="text-sm font-semibold leading-snug">{h(w)}</h2>
+              <h2 className="pr-8 text-sm font-semibold leading-snug">{h(w)}</h2>
               <p className="num mt-0.5 text-xs text-[var(--fui-ink-muted)]">{fmtMyt(w.validFrom, true)} – {fmtMyt(w.validTo, true)} MYT</p>
               <p className="mt-1.5 text-sm leading-snug">{lang === "bm" ? w.textBm : w.textEn}</p>
               {(lang === "bm" ? w.instructionBm : w.instructionEn) && (

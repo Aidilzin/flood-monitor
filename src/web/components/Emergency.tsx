@@ -6,7 +6,7 @@ export function Emergency({ lang, className = "" }: { lang: Lang; className?: st
   return (
     <a href="tel:999" className={`btn !justify-start gap-2 rounded-lg border !border-[var(--fui-border-strong)] text-sm ${className}`}>
       <Phone size={16} aria-hidden className="shrink-0" />
-      <span><b>{t(lang, "sosTitle")}</b><span className="block text-xs font-normal opacity-80">{t(lang, "sosBody")}</span></span>
+      <span><b>{t(lang, "sosTitle")}</b><span className="block text-xs font-normal opacity-80 [@media(max-height:700px)]:hidden">{t(lang, "sosBody")}</span></span>
     </a>
   );
 }

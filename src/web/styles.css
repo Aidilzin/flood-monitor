@@ -102,7 +102,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 9999px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); font-size: 12px; font-weight: 600; }
 
 /* Severity pills in the dock */
-.sev { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: 9999px; border: 1px solid transparent; background: transparent; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .18s ease; }
+.sev { display: inline-flex; align-items: center; gap: 6px; min-height: 44px; padding: 0 10px; border-radius: 9999px; border: 1px solid var(--fui-border-strong); background: transparent; font-size: 13px; font-weight: 600; cursor: pointer; transition: background-color .18s ease; }
 .sev:hover { background: var(--fui-elevated); }
 .sev:disabled { cursor: default; opacity: .55; }
 .sev-dot { position: relative; border-radius: 9999px; flex: none; width: 11px; height: 11px; background: var(--dot); }

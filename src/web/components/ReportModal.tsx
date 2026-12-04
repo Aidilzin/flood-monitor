@@ -111,12 +111,12 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
       <section ref={bar} role="dialog" aria-label={t(lang, "report")} className={`${shell} gap-3 p-4 md:bottom-3`} style={{ background: "var(--glass-bg-solid)" }}>
         <div className="flex items-center justify-between"><h2 tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">{t(lang, "report")}</h2>
           <button type="button" onClick={onClose} aria-label={t(lang, "cancelReport")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button></div>
-        <button type="button" onClick={useGps} disabled={gps === "busy"} className="btn btn-primary w-full !min-h-12">
+        <button type="button" onClick={useGps} disabled={gps === "busy"} className={`btn w-full !min-h-12 ${gps === "ok" ? "border-[var(--fui-border-strong)]" : "btn-primary"}`}>
           {gps === "busy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <LocateFixed size={18} aria-hidden />}{t(lang, "useGps")}
         </button>
         <p className="flex items-start gap-2 text-xs leading-snug text-[var(--fui-ink-muted)]"><Crosshair size={14} className="mt-0.5 shrink-0" aria-hidden />
-          {gps === "err" ? t(lang, "gpsUnavailable") : gps === "ok" ? t(lang, "gpsSet") : ""}{t(lang, "crosshair")} {t(lang, "crosshairNote")}</p>
-        <button type="button" className="btn w-full !min-h-12 border-[var(--fui-border-strong)]" onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
+          {gps === "err" ? t(lang, "gpsUnavailable") : gps === "ok" ? t(lang, "gpsSet") : ""}{gps === "ok" ? t(lang, "crosshairAfterGps") : t(lang, "crosshair")} {t(lang, "crosshairNote")}</p>
+        <button type="button" className={`btn w-full !min-h-12 ${gps === "ok" ? "btn-primary" : "border-[var(--fui-border-strong)]"}`} onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
       </section>
     );
   }
@@ -138,7 +138,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
                 {Object.entries(DEPTH_LABEL).map(([k, v]) => (
                   <label key={k} data-on={depth === k} className="depth-opt">
                     <input type="radio" name="depth" value={k} checked={depth === k} onChange={() => setDepth(k)} className="sr-only" />
-                    <span className="font-semibold">{lang === "bm" ? v.bm : v.en}</span><span className="text-xs text-[var(--fui-ink-muted)]">{lang === "bm" ? v.en : v.bm}</span>{depth === k && <span className="text-xs text-[var(--fui-ink-muted)]">{v.hint}</span>}
+                    <span className="font-semibold">{lang === "bm" ? v.bm : v.en}</span><span className="text-xs text-[var(--fui-ink-muted)]">{lang === "bm" ? v.en : v.bm}</span>{depth === k && <span className="text-xs text-[var(--fui-ink-muted)]">{lang === "bm" ? (v.hintBm ?? v.hint) : v.hint}</span>}
                   </label>
                 ))}
               </div>
@@ -146,7 +146,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
             <label className="mt-3 block text-sm font-semibold">{t(lang, "photo")}
               <input type="file" accept="image/jpeg,image/png,image/webp" onChange={(e) => void onFile(e.target.files?.[0])} className="mt-1 block min-h-11 w-full text-sm file:mr-3 file:min-h-11 file:rounded-lg file:border-0 file:bg-[var(--fui-elevated)] file:px-3 file:text-[var(--fui-ink)]" />
             </label>
-            {preview && <img src={preview} alt="Preview of the photo you will upload" className="mt-2 max-h-28 rounded-lg" />}
+            {preview && <img src={preview} alt={t(lang, "photoPreviewAlt")} className="mt-2 max-h-28 rounded-lg" />}
             <label className="mt-3 block text-sm font-semibold">{t(lang, "notes")}
               <textarea value={note} maxLength={280} onChange={(e) => setNote(e.target.value)} rows={2} className="field mt-1 font-normal" />
             </label>
