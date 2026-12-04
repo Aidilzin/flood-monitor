@@ -30,7 +30,7 @@
       "name": "drawer",
       "steps": [
         {
-          "click": "role=button[name=/Danger in/]"
+          "click": "role=button[name=/Danger/]"
         },
         {
           "wait": 1500
@@ -81,7 +81,12 @@
       ]
     }
   ],
-  "waive": [],
+  "waive": [
+    {
+      "rule": "off-grid",
+      "why": "design-taste measures centred text inside equal grid cells (severity pills) as a misaligned edge; the cells themselves are aligned"
+    }
+  ],
   "overlays": [
     "[role=dialog]",
     "[role=menu]",

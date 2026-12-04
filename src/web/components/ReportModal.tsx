@@ -100,7 +100,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     f.set("cf-turnstile-response", token);
     if (photo) f.set("image", photo, photo.type === "image/webp" ? "photo.webp" : "photo.jpg");
     try { const r = await postReport(f); setDone(r.summary); onDone(); }
-    catch (e) { setErr((e as Error).message || "Couldn’t send your report. Please try again."); if (tsId.current) { window.turnstile?.reset(tsId.current); setToken(null); } }
+    catch (e) { setErr((e as Error).message || t(lang, "sendFail")); if (tsId.current) { window.turnstile?.reset(tsId.current); setToken(null); } }
     finally { setBusy(false); }
   }
 
@@ -110,13 +110,13 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     return (
       <section ref={bar} role="dialog" aria-label={t(lang, "report")} className={`${shell} gap-3 p-4 md:bottom-3`} style={{ background: "var(--glass-bg-solid)" }}>
         <div className="flex items-center justify-between"><h2 tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">{t(lang, "report")}</h2>
-          <button type="button" onClick={onClose} aria-label="Cancel report" className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button></div>
-        <button type="button" onClick={useGps} disabled={gps === "busy"} className="btn w-full border-[var(--fui-border-strong)]">
+          <button type="button" onClick={onClose} aria-label={t(lang, "cancelReport")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button></div>
+        <button type="button" onClick={useGps} disabled={gps === "busy"} className="btn btn-primary w-full !min-h-12">
           {gps === "busy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <LocateFixed size={18} aria-hidden />}{t(lang, "useGps")}
         </button>
         <p className="flex items-start gap-2 text-xs leading-snug text-[var(--fui-ink-muted)]"><Crosshair size={14} className="mt-0.5 shrink-0" aria-hidden />
-          {gps === "err" ? "GPS unavailable. " : gps === "ok" ? "Location set from GPS. " : ""}{t(lang, "crosshair")}</p>
-        <button type="button" className="btn btn-primary w-full !min-h-12" onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
+          {gps === "err" ? t(lang, "gpsUnavailable") : gps === "ok" ? t(lang, "gpsSet") : ""}{t(lang, "crosshair")} {t(lang, "crosshairNote")}</p>
+        <button type="button" className="btn w-full !min-h-12 border-[var(--fui-border-strong)]" onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
       </section>
     );
   }
@@ -125,10 +125,10 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     <section ref={bar} role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[60%] md:top-3 md:bottom-3 md:max-h-none`} style={{ background: "var(--glass-bg-solid)" }}>
       <div className="flex items-center justify-between px-4 pt-3">
         <button type="button" onClick={() => setStep(1)} className="btn !px-2 text-xs"><ArrowLeft size={16} aria-hidden />{t(lang, "changeLocation")}</button>
-        <button type="button" onClick={onClose} aria-label="Close" className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
+        <button type="button" onClick={onClose} aria-label={t(lang, "close")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
       </div>
       {done ? (
-        <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">OK</button></div>
+        <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">{t(lang, "ok")}</button></div>
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">
@@ -150,16 +150,16 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
             <label className="mt-3 block text-sm font-semibold">{t(lang, "notes")}
               <textarea value={note} maxLength={280} onChange={(e) => setNote(e.target.value)} rows={2} className="field mt-1 font-normal" />
             </label>
-            <p className="mt-1 text-xs leading-snug text-[var(--fui-ink-muted)]">No name, phone or email is collected. Photos are resized and stripped of location metadata in your browser.</p>
+            <p className="mt-1 text-xs leading-snug text-[var(--fui-ink-muted)]">{t(lang, "privacy")}</p>
             <div ref={tsEl} className="mt-3 min-h-[65px]" />
             <p className="mt-3 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug">{t(lang, "disclaimer")}</p>
           </div>
           <div className="border-t border-[var(--fui-border)] px-4 pt-3 safe-bottom">
             {err && <p role="alert" className="mb-2 text-sm font-semibold text-[var(--st-danger)]">{err}</p>}
             {tsFail ? (
-              <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-sm"><span className="font-medium text-[var(--st-danger)]">Couldn’t load the security check. Check your connection.</span>
-                <button type="button" className="btn shrink-0 text-sm" onClick={() => { setTsFail(false); setTsTry((n) => n + 1); }}>Try again</button></div>
-            ) : (!depth || !token) && !busy ? <p role="status" className="mb-2 text-sm text-[var(--fui-ink-muted)]">{!depth ? "Choose how deep the water is to continue." : "Complete the security check above to continue."}</p> : null}
+              <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-sm"><span className="font-medium text-[var(--st-danger)]">{t(lang, "tsFail")}</span>
+                <button type="button" className="btn shrink-0 text-sm" onClick={() => { setTsFail(false); setTsTry((n) => n + 1); }}>{t(lang, "tryAgain")}</button></div>
+            ) : (!depth || !token) && !busy ? <p role="status" className="mb-2 text-sm text-[var(--fui-ink-muted)]">{!depth ? t(lang, "chooseDepth") : t(lang, "doCheck")}</p> : null}
             <button type="button" onClick={() => void submit()} disabled={!depth || !token || busy} className="btn btn-primary w-full !min-h-12">
               {busy && <Loader2 className="animate-spin" size={18} aria-hidden />}{t(lang, "submit")}
             </button>

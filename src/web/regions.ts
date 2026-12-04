@@ -20,5 +20,17 @@ export function inRegion(lng: number, lat: number, r: RegionKey): boolean {
 /** Squared planar distance (good enough for ordering within Malaysia). */
 export const dist2 = (aLng: number, aLat: number, bLng: number, bLat: number) => (aLng - bLng) ** 2 + (aLat - bLat) ** 2;
 
+/** Great-circle distance in km (haversine). */
+export function distKm(aLng: number, aLat: number, bLng: number, bLat: number): number {
+  const r = (d: number) => (d * Math.PI) / 180, dLat = r(bLat - aLat), dLng = r(bLng - aLng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(dLng / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(h));
+}
+/** The most specific region that contains a point (Klang Valley before Peninsular before Borneo), else "all". */
+export function regionOf(lng: number, lat: number): RegionKey {
+  return (["klang_valley", "peninsular", "borneo"] as RegionKey[]).find((r) => inRegion(lng, lat, r)) ?? "all";
+}
+export const REGION_I18N = { klang_valley: "regionKlangValley", peninsular: "regionPeninsular", borneo: "regionBorneo", all: "regionAll" } as const;
+
 export type StationFeature = Feature<StationProps>;
 export const isRegional = (f: StationFeature, r: RegionKey) => inRegion(f.geometry.coordinates[0], f.geometry.coordinates[1], r);

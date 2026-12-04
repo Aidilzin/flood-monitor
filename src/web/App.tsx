@@ -2,11 +2,12 @@ import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { REGIONS } from "../shared/constants";
 import { fetchRadar, fetchSnapshot } from "./api";
+import { Banner } from "./components/Banner";
 import { Dock, type Attention, type Severity } from "./components/Dock";
 import { Drawer } from "./components/Drawer";
 import { InfoChip } from "./components/InfoChip";
 import { MapView, type MapHandle } from "./components/MapView";
-import { dist2, isRegional, REGION_KEYS, type RegionKey } from "./regions";
+import { dist2, distKm, isRegional, REGION_I18N, REGION_KEYS, regionOf, type RegionKey } from "./regions";
 import { ReportModal } from "./components/ReportModal";
 import { BrandBar, WarningChip } from "./components/TopLeft";
 import { UtilityRail } from "./components/UtilityRail";
@@ -24,6 +25,7 @@ export default function App() {
   const [showBad, setShowBad] = useState(() => stored("showBad") === "1");
   const [showNormal, setShowNormal] = useState(() => stored("showNormal") !== "0");
   const [notice, setNotice] = useState<string | null>(null);
+  const [userPos, setUserPos] = useState<{ lng: number; lat: number } | null>(null);
   const jump_ = useRef<{ key: string; ids: string[]; i: number } | null>(null);
   const [region, setRegion] = useState<RegionKey>(() => (REGION_KEYS.includes(stored("region") as RegionKey) ? (stored("region") as RegionKey) : "klang_valley"));
   const initialRegion = useRef(region).current;
@@ -70,8 +72,12 @@ export default function App() {
   const counts = useMemo(() => count(scoped), [scoped]);
   const national = useMemo(() => count((bundle?.stations.features ?? []).filter((f) => f.properties.health === "LIVE" && f.properties.status !== "NORMAL" && f.properties.status !== "UNKNOWN")), [bundle]);
   const rank = { DANGER: 0, WARNING: 1, ALERT: 2 } as Record<string, number>;
-  const attention: Attention[] = useMemo(() => [...scoped].sort((a, b) => rank[a.properties.status]! - rank[b.properties.status]! || (b.properties.level ?? 0) - (a.properties.level ?? 0)).slice(0, 8)
-    .map((f) => ({ id: f.properties.id, name: f.properties.name, district: f.properties.district, status: f.properties.status as Severity, level: f.properties.level })), [scoped]);
+  // Gauges needing attention: worst first; once the user has shared a location, nearest first within the same severity, with the distance shown.
+  const attention: Attention[] = useMemo(() => {
+    const km = (f: (typeof scoped)[number]) => (userPos ? distKm(userPos.lng, userPos.lat, f.geometry.coordinates[0], f.geometry.coordinates[1]) : undefined);
+    return [...scoped].map((f) => ({ f, d: km(f) })).sort((a, b) => rank[a.f.properties.status]! - rank[b.f.properties.status]! || (a.d != null && b.d != null ? a.d - b.d : (b.f.properties.level ?? 0) - (a.f.properties.level ?? 0))).slice(0, 8)
+      .map(({ f, d }) => ({ id: f.properties.id, name: f.properties.name, district: f.properties.district, status: f.properties.status as Severity, level: f.properties.level, distKm: d }));
+  }, [scoped, userPos]);
 
   function open(f: (typeof scoped)[number]) {
     map.current?.flyToPoint(f.geometry.coordinates[0], f.geometry.coordinates[1], 12);
@@ -83,7 +89,7 @@ export default function App() {
     const list = scoped.filter((f) => f.properties.status === s);
     if (!list.length) return;
     if (jump_.current?.key !== key) {
-      const c = map.current?.center() ?? { lng: REGIONS[region].center[0], lat: REGIONS[region].center[1] };
+      const c = userPos ?? map.current?.center() ?? { lng: REGIONS[region].center[0], lat: REGIONS[region].center[1] };
       jump_.current = { key, ids: [...list].sort((a, b) => dist2(a.geometry.coordinates[0], a.geometry.coordinates[1], c.lng, c.lat) - dist2(b.geometry.coordinates[0], b.geometry.coordinates[1], c.lng, c.lat)).map((f) => f.properties.id), i: -1 };
     }
     const st = jump_.current;
@@ -93,6 +99,8 @@ export default function App() {
       if (f) { open(f); return; }
     }
   }
+  /** After a successful locate: remember where the user is and show the region they are in. */
+  function located(p: { lng: number; lat: number }) { setUserPos(p); setRegion(regionOf(p.lng, p.lat)); jump_.current = null; }
   function pick(id: string) { const f = scoped.find((x) => x.properties.id === id); if (f) open(f); }
 
   const staleMin = bundle?.meta.jps_last_sync_utc ? (Date.now() - Date.parse(bundle.meta.jps_last_sync_utc)) / 60_000 : 0;
@@ -103,6 +111,7 @@ export default function App() {
 
   return (
     <div className="relative h-full w-full overflow-hidden">
+      <a href="#alerts" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("alerts")?.focus(); }}>{t(lang, "skip")}</a>
       <MapView ref={map} bundle={bundle} showStaleFaulty={showBad} showNormal={showNormal} radar={radar} radarOn={radarOn} radarFrame={frame} theme={theme}
         selectedId={sel?.props.id ?? null} stale={staleMin > 60} onSelect={setSel} crosshair={reporting} initialRegion={initialRegion} inset={inset} />
 
@@ -110,25 +119,27 @@ export default function App() {
       <div className="pointer-events-none absolute z-10 flex flex-col gap-2 [&>*]:pointer-events-auto" style={{ top, left: edge.left, width: "min(440px, calc(100% - 5.5rem))" }}>
         <BrandBar lang={lang} region={region} onRegion={(r) => { setRegion(r); map.current?.flyToRegion(r); }} />
         <WarningChip warnings={bundle?.warnings ?? []} lang={lang} />
+        {loadErr && <Banner lang={lang} message={t(lang, "refreshError")} onRetry={() => void load(true)} />}
+        {radarErr && <Banner lang={lang} message={t(lang, "radarError")} onRetry={() => { setRadarErr(null); setRadarOn(true); }} />}
         {notice && <p role="status" className="fade glass r-dock px-3 py-2 text-xs font-medium">{notice}</p>}
       </div>
 
       {/* Top-right: utility rail */}
       <div className="absolute z-10" style={{ top, right: edge.right }}>
-        <UtilityRail map={map} lang={lang} onLang={() => setLang(lang === "en" ? "bm" : "en")} theme={theme} onTheme={toggleTheme} onError={setNotice} />
+        <UtilityRail map={map} lang={lang} onLang={() => setLang(lang === "en" ? "bm" : "en")} theme={theme} onTheme={toggleTheme} onError={setNotice} onLocated={located} />
       </div>
 
       {/* Bottom: status dock (left) and primary action (right). Mobile stacks them; sheets take over the bottom edge. */}
       <div className={`pointer-events-none absolute z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between [&>*]:pointer-events-auto ${sheetOpen ? "max-md:hidden" : ""}`} style={{ left: edge.left, right: edge.right, bottom }}>
         {!reporting && <div className="md:w-auto md:max-w-[46rem] md:flex-1">
-          <Dock bundle={bundle} lang={lang} error={loadErr} onRetry={() => void load(true)} radarOn={radarOn} onRadar={(v) => { setRadarOn(v); setPlaying(false); if (v) setRadarErr(null); }} radar={radar} radarErr={radarErr}
-            regionLabel={REGIONS[region].label} counts={counts} national={national} attention={attention} onPick={pick}
+          <Dock bundle={bundle} lang={lang} error={loadErr} radarOn={radarOn} onRadar={(v) => { setRadarOn(v); setPlaying(false); if (v) setRadarErr(null); }} radar={radar}
+            regionLabel={t(lang, REGION_I18N[region])} counts={counts} national={national} attention={attention} onPick={pick}
             frame={frame} playing={playing} onFrame={setFrame} onPlaying={setPlaying} showBad={showBad} onShowBad={setShowBad} showNormal={showNormal} onShowNormal={setShowNormal} onJump={jump} />
         </div>}
         {!sheetOpen && (
           <div className="flex items-center justify-between gap-2 md:ml-auto md:justify-end">
-            <InfoChip />
-            <button type="button" onClick={() => setReporting(true)} className="btn btn-primary r-dock !min-h-[52px] gap-2 px-5 text-[15px]"><Plus size={20} aria-hidden />{t(lang, "report")}</button>
+            <InfoChip lang={lang} />
+            <button type="button" onClick={() => setReporting(true)} className="btn btn-primary r-pill !min-h-[52px] gap-2 px-5 text-[15px]"><Plus size={20} aria-hidden />{t(lang, "report")}</button>
           </div>
         )}
       </div>

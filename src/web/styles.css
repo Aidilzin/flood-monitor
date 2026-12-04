@@ -30,6 +30,7 @@
   --warn-bg: rgba(255, 244, 214, 0.92); --warn-ink: #78350f; --warn-border: rgba(180, 83, 9, 0.35);
 
   /* Status text colours on light glass (all >= 4.5:1 on white) */
+  --wx: #6d28d9; /* weather warnings (MET): own hue, never a gauge severity */
   --st-normal: #047857; --st-alert: #a16207; --st-warning: #c2410c; --st-danger: #b91c1c;
   --dot-normal: #10b981; --dot-alert: #eab308; --dot-warning: #f97316; --dot-danger: #dc2626;
   --tel-ok: var(--st-normal); --tel-warn: var(--st-alert); --tel-danger: var(--st-danger);
@@ -62,6 +63,7 @@
   --cta-bg: #f8fafc; --cta-ink: #0f172a;
   --warn-bg: rgba(66, 40, 8, 0.82); --warn-ink: #fde68a; --warn-border: rgba(251, 191, 36, 0.45);
 
+  --wx: #c4b5fd;
   --st-normal: #34d399; --st-alert: #facc15; --st-warning: #fb923c; --st-danger: #fb7185;
   --tel-surface: #0b0f17; --tel-accent: #38bdf8; --tel-border: rgba(255, 255, 255, 0.3);
   --mot-accent: #34d399;
@@ -144,5 +146,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .cluster-pin .sel-ring { display: none; }
 .cluster-pin[data-selected="true"] .sel-ring { display: block; }
 
+.skip-link { position: absolute; left: 12px; top: 12px; z-index: 50; transform: translateY(-200%); border-radius: 9999px; padding: 10px 16px; font-weight: 600; background: var(--cta-bg); color: var(--cta-ink); }
+.skip-link:focus { transform: none; }
 .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .inset-edge { --edge: max(12px, env(safe-area-inset-left)); }
