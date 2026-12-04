@@ -28,7 +28,7 @@
     // "worker" = the cron fetches and parses JPS. Set "external" if wrangler tail shows Error 1102 (CPU limit);
     // then scripts/external-jps-sync.mjs uploads JPS rows to /api/admin/ingest-jps instead.
     "JPS_MODE": "worker",
-    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+    "TURNSTILE_SITE_KEY": "0x4AAAAAAGfZsIdMX5Nem1Di"
   },
   "observability": { "enabled": true }
 }
