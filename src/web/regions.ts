@@ -1,20 +1,67 @@
-import { REGIONS } from "../shared/constants";
-import type { StationProps, Feature } from "./types";
+import type { Lang } from "./i18n";
+import type { Feature, StationProps } from "./types";
 
-export type RegionKey = keyof typeof REGIONS;
-export const REGION_KEYS = Object.keys(REGIONS) as RegionKey[];
+export type StationFeature = Feature<StationProps>;
 
-/** Bounding boxes [west, south, east, north] used to scope the dock counts and quick-jumps to what the user is looking at. */
-const BOUNDS: Record<RegionKey, [number, number, number, number] | null> = {
-  klang_valley: [100.8, 2.5, 102.0, 3.9],
-  peninsular: [99.5, 1.1, 104.8, 6.9],
-  borneo: [109.4, 0.8, 119.4, 7.6],
-  all: null,
+/** Zones as Malaysians usually group the states. Values are the upper-case `state` names JPS uses in the snapshot. */
+export const ZONES = {
+  north: ["PERLIS", "KEDAH", "PULAU PINANG", "PERAK"],
+  central: ["SELANGOR", "KUALA LUMPUR", "PUTRAJAYA", "NEGERI SEMBILAN"],
+  south: ["MELAKA", "JOHOR"],
+  east: ["KELANTAN", "TERENGGANU", "PAHANG"],
+  sabah: ["SABAH", "LABUAN"],
+  sarawak: ["SARAWAK"],
+} as const;
+export type ZoneId = keyof typeof ZONES;
+export const ZONE_IDS = Object.keys(ZONES) as ZoneId[];
+export const ZONE_LABEL: Record<ZoneId, Record<Lang, string>> = {
+  north: { en: "North", bm: "Utara" }, central: { en: "Central", bm: "Tengah" }, south: { en: "South", bm: "Selatan" },
+  east: { en: "East Coast", bm: "Pantai Timur" }, sabah: { en: "Sabah", bm: "Sabah" }, sarawak: { en: "Sarawak", bm: "Sarawak" },
 };
 
-export function inRegion(lng: number, lat: number, r: RegionKey): boolean {
-  const b = BOUNDS[r];
-  return !b || (lng >= b[0] && lng <= b[2] && lat >= b[1] && lat <= b[3]);
+const STATE_SPECIAL: Record<string, Record<Lang, string>> = {
+  "PULAU PINANG": { en: "Penang", bm: "Pulau Pinang" },
+  "KUALA LUMPUR": { en: "Kuala Lumpur", bm: "Kuala Lumpur" },
+  LABUAN: { en: "Labuan", bm: "Labuan" },
+};
+export function stateLabel(state: string, lang: Lang): string {
+  return STATE_SPECIAL[state]?.[lang] ?? state.toLowerCase().replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+export type Area = { kind: "all" } | { kind: "zone"; id: ZoneId } | { kind: "state"; state: string };
+export const ALL: Area = { kind: "all" };
+export const areaKey = (a: Area) => (a.kind === "all" ? "all" : a.kind === "zone" ? `zone:${a.id}` : `state:${a.state}`);
+export function areaLabel(a: Area, lang: Lang): string {
+  return a.kind === "all" ? (lang === "bm" ? "Seluruh Malaysia" : "All Malaysia") : a.kind === "zone" ? ZONE_LABEL[a.id][lang] : stateLabel(a.state, lang);
+}
+/** The zone a state belongs to (for grouping the state list). */
+export const zoneOf = (state: string): ZoneId | undefined => ZONE_IDS.find((z) => (ZONES[z] as readonly string[]).includes(state));
+
+export function inArea(f: StationFeature, a: Area): boolean {
+  if (a.kind === "all") return true;
+  const st = (f.properties.state ?? "").toUpperCase();
+  return a.kind === "state" ? st === a.state : (ZONES[a.id] as readonly string[]).includes(st);
+}
+
+/** Parse the stored choice; anything unknown (including the old `region` keys) falls back to all of Malaysia. */
+export function readArea(raw: string | null): Area {
+  try {
+    const a = JSON.parse(raw ?? "") as Area;
+    if (a?.kind === "all") return ALL;
+    if (a?.kind === "zone" && ZONE_IDS.includes(a.id)) return a;
+    if (a?.kind === "state" && typeof a.state === "string" && zoneOf(a.state)) return a;
+  } catch { /* old format or empty */ }
+  return ALL;
+}
+
+/** West, south, east, north. Whole of Malaysia, used before data arrives and for "All". */
+export const MALAYSIA_BBOX: [number, number, number, number] = [99.6, 0.85, 119.3, 7.4];
+export function areaBbox(stations: StationFeature[], a: Area): [number, number, number, number] {
+  if (a.kind === "all") return MALAYSIA_BBOX;
+  const pts = stations.filter((f) => inArea(f, a)).map((f) => f.geometry.coordinates);
+  if (!pts.length) return MALAYSIA_BBOX;
+  const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
+  return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
 }
 
 /** Squared planar distance (good enough for ordering within Malaysia). */
@@ -26,11 +73,11 @@ export function distKm(aLng: number, aLat: number, bLng: number, bLat: number): 
   const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(aLat)) * Math.cos(r(bLat)) * Math.sin(dLng / 2) ** 2;
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
-/** The most specific region that contains a point (Klang Valley before Peninsular before Borneo), else "all". */
-export function regionOf(lng: number, lat: number): RegionKey {
-  return (["klang_valley", "peninsular", "borneo"] as RegionKey[]).find((r) => inRegion(lng, lat, r)) ?? "all";
-}
-export const REGION_I18N = { klang_valley: "regionKlangValley", peninsular: "regionPeninsular", borneo: "regionBorneo", all: "regionAll" } as const;
 
-export type StationFeature = Feature<StationProps>;
-export const isRegional = (f: StationFeature, r: RegionKey) => inRegion(f.geometry.coordinates[0], f.geometry.coordinates[1], r);
+/** The state of the gauge nearest to a point: used to pick the user's area after "locate". */
+export function stateNear(stations: StationFeature[], lng: number, lat: number): string | null {
+  let best: StationFeature | null = null, bd = Infinity;
+  for (const f of stations) { const d = dist2(f.geometry.coordinates[0], f.geometry.coordinates[1], lng, lat); if (d < bd) { bd = d; best = f; } }
+  const st = best?.properties.state?.toUpperCase();
+  return st && zoneOf(st) ? st : null;
+}

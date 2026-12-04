@@ -16,7 +16,7 @@ export function InfoChip({ lang }: { lang: Lang }) {
   return (
     <div className="relative">
       <button type="button" data-popover="credits" className="glass r-pill flex min-h-11 items-center gap-1.5 px-3 text-xs font-semibold" style={{ background: "var(--glass-bg-solid)" }} onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="credits"><Info size={14} aria-hidden />{t(lang, "info")}</button>
-      <div id="credits" data-popover="credits" hidden={!open} className="sheet glass r-sheet absolute bottom-full left-0 mb-2 max-h-[calc(100dvh-21rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto p-4 text-xs leading-relaxed md:max-h-[70vh]">
+      <div id="credits" data-popover="credits" hidden={!open} className="sheet glass r-sheet absolute bottom-full left-0 mb-2 md:left-auto md:right-0 max-h-[calc(100dvh-21rem)] w-[min(22rem,calc(100vw-2rem))] overflow-y-auto p-4 text-xs leading-relaxed md:max-h-[70vh]">
         <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeInfo")}><X size={16} aria-hidden /></button>
         <p className="pr-9 font-semibold">{t(lang, "legendTitle")}</p>
         <ul className="mt-1.5 space-y-1">

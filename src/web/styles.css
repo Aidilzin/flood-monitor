@@ -113,11 +113,15 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .sev-dot[data-k="DANGER"]::after { width: 6px; height: 6px; }
 
 /* Sliding segmented control */
+.seg-scroll { overflow-x: auto; overscroll-behavior-x: contain; scrollbar-width: none; scroll-snap-type: x proximity; border-radius: 10px; }
+.seg-scroll::-webkit-scrollbar { display: none; }
+.seg-scroll .seg-btn { scroll-snap-align: start; }
+.seg-scroll .seg { flex: none; width: max-content; }
 .seg { position: relative; display: inline-flex; align-items: center; border-radius: 10px; background: var(--fui-elevated); padding: 2px; }
 .seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 8px; background: var(--seg-active); transition: transform .18s ease, width .18s ease; pointer-events: none; }
 .seg-btn { flex: none; position: relative; z-index: 1; min-height: 44px; min-width: 44px; padding: 0 9px; border: 0; background: transparent; border-radius: 6px; font-size: 12px; font-weight: 600; color: var(--fui-ink-muted); cursor: pointer; white-space: nowrap; transition: color .18s ease; }
 .seg-btn[aria-pressed="true"] { color: var(--seg-active-ink); }
-@media (max-width: 639px) { .seg-btn { padding: 0 5px; font-size: 12px; } }
+@media (max-width: 639px) { .seg-btn { padding: 0 8px; font-size: 12px; } }
 
 /* Panels, sheets and motion */
 .sheet { animation: sheetIn .18s ease-out; }

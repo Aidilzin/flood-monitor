@@ -1,17 +1,16 @@
 import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
-import { REGIONS } from "../../shared/constants";
-import type { RegionKey } from "../regions";
+import { MALAYSIA_BBOX } from "../regions";
 import { BASEMAP, type Theme } from "../theme";
 import type { Bundle, ClusterProps, RadarData, Selection } from "../types";
 
 // Self-hosted worker file: works under Vite dev and under a strict CSP (worker-src 'self').
 maplibregl.setWorkerUrl(workerUrl);
 
-export type { RegionKey };
 export interface MapHandle {
-  flyToRegion(r: RegionKey): void;
+  /** Fit a [west, south, east, north] box inside the part of the map not covered by the HUD. */
+  fitArea(bbox: [number, number, number, number], padding: { top: number; bottom: number; left: number; right: number }, animate?: boolean): void;
   flyToPoint(lng: number, lat: number, zoom?: number, bottomPad?: number): void;
   /** Location under the crosshair (accounts for the bottom bar covering part of the map). */
   crosshairPoint(): { lat: number; lng: number };
@@ -48,7 +47,7 @@ function clusterElement(p: ClusterProps, selected: boolean): HTMLElement {
   const badge = document.createElement("span");
   badge.textContent = p.count > 1 ? `${p.count}` : p.tier[0]!;
   badge.style.cssText = "position:absolute;right:-2px;top:-2px;min-width:16px;height:16px;border-radius:8px;background:#0f172a;color:#fff;font:700 10px/16px system-ui;text-align:center;padding:0 3px";
-  el.style.cssText = "position:relative;background:none;border:0;padding:0;width:44px;height:44px";
+  el.style.cssText = "background:none;border:0;padding:0;width:44px;height:44px"; // no `position`: MapLibre positions the marker root (absolute), which also anchors the badge
   el.appendChild(badge);
   return el;
 }
@@ -67,10 +66,18 @@ interface Props {
   stale: boolean;
   onSelect: (s: Selection | null) => void;
   crosshair: boolean;
-  initialRegion: RegionKey;
+  /** Called with the indices of radar frames whose tiles are loaded (preload progress). */
+  onRadarLoaded: (loaded: number[]) => void;
+  /** RainViewer refused tiles (rate limit): loading stopped. */
+  onRadarError: (message: string) => void;
   /** px of the map bottom covered by the report bar; the crosshair centres in what is left. */
   inset: number;
 }
+
+interface RadarState { n: number; shown: number; loaded: Set<number>; added: Set<number>; errors: number; stopped: boolean; timer: ReturnType<typeof setTimeout> | null; off: (() => void) | null }
+const freshRadar = (): RadarState => ({ n: 0, shown: -1, loaded: new Set(), added: new Set(), errors: 0, stopped: false, timer: null, off: null });
+/** Malaysia plus a margin: radar tiles outside it are never requested. */
+const RADAR_BOUNDS: [number, number, number, number] = [98, -1, 121, 9.5];
 
 const STATUS_LAYERS = [
   { id: "st-normal", status: "NORMAL", color: "#10b981", opacity: 0.7, base: 5, halo: 1 },
@@ -79,14 +86,19 @@ const STATUS_LAYERS = [
   { id: "st-danger", status: "DANGER", color: "#dc2626", opacity: 1, base: 11.5, halo: 2 },
 ] as const;
 
-export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, stale, onSelect, crosshair, initialRegion, inset }: Props) {
+export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, stale, onSelect, crosshair, onRadarLoaded, onRadarError, inset }: Props) {
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
   const clusterMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string }>());
   const rippleMk = useRef(new Map<string, maplibregl.Marker>());
-  const radarSt = useRef<{ active: "a" | "b" | null; url: string; token: number }>({ active: null, url: "", token: 0 });
+  // Radar: one source + layer per frame, preloaded at opacity 0; the shown frame is crossfaded in.
+  const radarSt = useRef<RadarState>(freshRadar());
+  const onRadarLoadedRef = useRef(onRadarLoaded);
+  onRadarLoadedRef.current = onRadarLoaded;
+  const onRadarErrorRef = useRef(onRadarError);
+  onRadarErrorRef.current = onRadarError;
   const userDot = useRef<maplibregl.Marker | null>(null);
   const insetRef = useRef(inset);
   insetRef.current = inset;
@@ -96,10 +108,11 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
   latest.current = { bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale };
 
   useImperativeHandle(ref, () => ({
-    flyToRegion(r) {
+    fitArea(bbox, padding, animate = true) {
       const m = mapRef.current; if (!m) return;
-      const reg = REGIONS[r];
-      m.flyTo({ center: reg.center, zoom: reg.zoom, essential: true });
+      // A single-gauge area has a zero-size box: pad it so fitBounds still has an extent.
+      const [w, s, e, n] = bbox, pw = Math.max(0, 0.05 - (e - w)) / 2, ph = Math.max(0, 0.05 - (n - s)) / 2;
+      m.fitBounds([[w - pw, s - ph], [e + pw, n + ph]], { padding, maxZoom: 11, duration: animate ? 900 : 0, essential: true });
     },
     flyToPoint(lng, lat, zoom = 15, bottomPad) { const m = mapRef.current; if (m) m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), zoom), padding: { bottom: bottomPad ?? insetRef.current }, essential: true }); },
     crosshairPoint() {
@@ -151,9 +164,10 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     for (const [id, m] of rippleMk.current) if (!danger.has(id)) { m.remove(); rippleMk.current.delete(id); }
     for (const [id, f] of danger) {
       if (rippleMk.current.has(id)) continue;
-      const el = document.createElement("div"); el.className = "uv-ripple"; el.setAttribute("aria-hidden", "true"); el.style.zIndex = "1";
-      el.innerHTML = '<span class="uv-ripple-ring"></span><span class="uv-ripple-ring"></span>';
-      rippleMk.current.set(id, new maplibregl.Marker({ element: el, pitchAlignment: "map" }).setLngLat(f.geometry.coordinates).addTo(map));
+      // The host only gets a size and a class without `position`: MapLibre owns the marker root's positioning.
+      const el = document.createElement("div"); el.className = "uv-ripple-host"; el.setAttribute("aria-hidden", "true"); el.style.zIndex = "1";
+      el.innerHTML = '<span class="uv-ripple"></span>';
+      rippleMk.current.set(id, new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
     }
   }
 
@@ -177,36 +191,57 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     }
   }
 
-  /** Radar double buffer: the next frame loads into the hidden layer and is swapped in once it is drawn, so playback never blanks or reloads the visible frame. */
+  function removeRadar(map: maplibregl.Map) {
+    const st = radarSt.current;
+    st.off?.(); if (st.timer) clearTimeout(st.timer);
+    for (const k of st.added) { if (map.getLayer(`radar-${k}`)) map.removeLayer(`radar-${k}`); if (map.getSource(`radar-${k}`)) map.removeSource(`radar-${k}`); }
+    radarSt.current = freshRadar();
+  }
+
+  /**
+   * Radar like the mainstream apps: every frame is its own raster layer, so playback only changes which layer is visible
+   * (with a short crossfade) and nothing reloads while it plays. Loading is gentle on RainViewer's 100 requests/min/IP:
+   * frames are added one at a time, newest first (so the current radar shows at once), as 512 px tiles (4x fewer requests)
+   * restricted to Malaysia's bounding box. If RainViewer starts refusing tiles, loading stops and the user is told.
+   */
   function syncRadar() {
     const map = mapRef.current; if (!map || !ready.current) return;
     const { radar: rd, radarOn: on, radarFrame: fr } = latest.current;
-    const frame = rd?.frames[fr], st = radarSt.current;
-    if (!(on && rd && frame)) {
-      for (const k of ["a", "b"]) if (map.getLayer(`radar-${k}`)) map.setLayoutProperty(`radar-${k}`, "visibility", "none");
-      st.active = null; st.url = ""; st.token++; return;
+    let st = radarSt.current;
+    if (!(on && rd && rd.frames.length)) { if (st.n) { removeRadar(map); onRadarLoadedRef.current([]); } return; }
+    if (st.n !== rd.frames.length) {
+      removeRadar(map); st = radarSt.current;
+      st.n = rd.frames.length;
+      const queue = rd.frames.map((_, k) => rd.frames.length - 1 - k); // newest first
+      const addNext = () => {
+        if (st.timer) { clearTimeout(st.timer); st.timer = null; }
+        if (st.stopped) return;
+        const k = queue.find((q) => !st.added.has(q)); if (k == null) return;
+        const f = rd.frames[k]!;
+        map.addSource(`radar-${k}`, { type: "raster", tiles: [f.tileUrl.replace("/256/", "/512/")], tileSize: 512, maxzoom: Math.max(0, rd.maxzoom - 1), bounds: RADAR_BOUNDS });
+        map.addLayer({ id: `radar-${k}`, type: "raster", source: `radar-${k}`,
+          paint: { "raster-opacity": k === latest.current.radarFrame ? 0.7 : 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 250, delay: 0 } } as never }, "st-inactive");
+        if (k === latest.current.radarFrame) st.shown = k;
+        st.added.add(k);
+        st.timer = setTimeout(addNext, 4000); // a slow tile must not stall the queue
+      };
+      const onData = (e: maplibregl.MapSourceDataEvent) => {
+        const m = /^radar-(\d+)$/.exec(e.sourceId ?? ""); if (!m) return;
+        const k = Number(m[1]);
+        if (!st.loaded.has(k) && map.isSourceLoaded(e.sourceId)) { st.loaded.add(k); onRadarLoadedRef.current([...st.loaded].sort((a, b) => a - b)); addNext(); }
+      };
+      const onErr = (e: { sourceId?: string }) => {
+        if (!/^radar-/.test(e.sourceId ?? "") || st.stopped) return;
+        if (++st.errors >= 6) { st.stopped = true; onRadarErrorRef.current("rate-limited"); }
+      };
+      map.on("sourcedata", onData); map.on("error", onErr as never);
+      st.off = () => { map.off("sourcedata", onData); map.off("error", onErr as never); };
+      addNext();
     }
-    for (const k of ["a", "b"] as const) {
-      const id = `radar-${k}`;
-      if (!map.getSource(id)) {
-        map.addSource(id, { type: "raster", tiles: [frame.tileUrl], tileSize: 256, maxzoom: rd.maxzoom });
-        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 0, delay: 0 } } as never }, "st-inactive");
-      }
-      map.setLayoutProperty(id, "visibility", "visible");
-    }
-    if (st.active === null) { map.setPaintProperty("radar-a", "raster-opacity", 0.65); map.setPaintProperty("radar-b", "raster-opacity", 0); st.active = "a"; st.url = frame.tileUrl; return; }
-    if (st.url === frame.tileUrl) return;
-    const next = st.active === "a" ? "b" : "a", id = `radar-${next}`, token = ++st.token;
-    let done = false;
-    const swap = () => {
-      if (done || token !== st.token) return; done = true; map.off("sourcedata", onData);
-      map.setPaintProperty(id, "raster-opacity", 0.65); map.setPaintProperty(`radar-${st.active}`, "raster-opacity", 0);
-      st.active = next; st.url = frame.tileUrl;
-    };
-    const onData = (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === id && e.isSourceLoaded) swap(); };
-    map.on("sourcedata", onData);
-    (map.getSource(id) as maplibregl.RasterTileSource).setTiles([frame.tileUrl]);
-    setTimeout(swap, 2000); // never stay on a stale frame if a tile is slow
+    if (fr === st.shown || fr < 0 || fr >= st.n || !map.getLayer(`radar-${fr}`)) return;
+    map.setPaintProperty(`radar-${fr}`, "raster-opacity", 0.7);
+    if (st.shown >= 0 && map.getLayer(`radar-${st.shown}`)) map.setPaintProperty(`radar-${st.shown}`, "raster-opacity", 0);
+    st.shown = fr;
   }
 
   /** Dark basemap: tone down road lines and labels so severity pins are the brightest thing on the map. */
@@ -227,12 +262,10 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     const live = ["==", ["get", "health"], "LIVE"] as never;
     map.addLayer({ id: "st-inactive", type: "circle", source: "stations", filter: ["!=", ["get", "health"], "LIVE"],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 12, 6], "circle-color": "#94a3b8", "circle-opacity": 0.6, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
-    // Strict z-order, bottom to top: normal < alert < warning < danger (static halo under the dots; the animated ripple is a DOM marker) < selection ring < report clusters (DOM markers).
+    // Strict z-order, bottom to top: normal < alert < warning < danger (the animated ripple is a DOM marker) < selection ring < report clusters (DOM markers).
     const add = (l: (typeof STATUS_LAYERS)[number]) => map.addLayer({ id: l.id, type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], l.status]],
       paint: { "circle-radius": radius(l.base), "circle-color": l.color, "circle-opacity": l.opacity, "circle-stroke-width": l.halo, "circle-stroke-color": pal.halo, "circle-stroke-opacity": l.opacity } });
     add(STATUS_LAYERS[0]); add(STATUS_LAYERS[1]); add(STATUS_LAYERS[2]);
-    map.addLayer({ id: "st-pulse", type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], "DANGER"]],
-      paint: { "circle-radius": 17, "circle-color": "#dc2626", "circle-opacity": 0.12, "circle-stroke-width": 1.5, "circle-stroke-color": "#dc2626", "circle-stroke-opacity": 0.45 } });
     add(STATUS_LAYERS[3]);
     // Second cue besides hue (colour-blind safe): warning gets a small inner dot, danger a larger one.
     map.addLayer({ id: "st-core", type: "circle", source: "stations", filter: ["all", live, ["in", ["get", "status"], ["literal", ["WARNING", "DANGER"]]]],
@@ -256,18 +289,19 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     const map = new maplibregl.Map({
       container: box.current!,
       style: BASEMAP[latest.current.theme], // free OpenStreetMap-based vector tiles, no token
-      center: REGIONS[initialRegion].center, zoom: REGIONS[initialRegion].zoom,
+      bounds: MALAYSIA_BBOX, fitBoundsOptions: { padding: 24 },
       attributionControl: false, // credits live in the Info chip
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2), // 3x phone screens would draw 2.25x the pixels for no visible gain
     });
     mapRef.current = map;
+    if (/(^|[?&])debug\b/.test(location.search)) (window as unknown as { __bnjrMap: maplibregl.Map }).__bnjrMap = map; // test hook, only with ?debug
     // A click on empty map closes the drawer; layer handlers run first and set this flag.
     let stationClicked = false;
     // style.load fires for the first style and for every setStyle() (theme switch). Layer listeners die with the old style, so they are re-added with it.
     let bound = false;
     map.on("style.load", () => {
       addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true;
-      radarSt.current = { active: null, url: "", token: radarSt.current.token + 1 };
+      radarSt.current.off?.(); if (radarSt.current.timer) clearTimeout(radarSt.current.timer); radarSt.current = freshRadar(); // the old style took the radar layers with it
       syncData(); syncVisibility(); applyStale(); syncRadar();
       map.setFilter("st-selected", ["==", ["get", "id"], latest.current.selectedId ?? ""]);
     });

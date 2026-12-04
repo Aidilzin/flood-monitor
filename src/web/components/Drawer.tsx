@@ -1,4 +1,4 @@
-import { ChevronRight, AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
+import { ChevronLeft, ChevronRight, AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
 import { fetchHistory } from "../api";
@@ -23,26 +23,42 @@ const HEALTH: Record<string, { color: string; icon: ReactNode; key: Key }> = {
 };
 const Chip = ({ s, label }: { s: { color: string; icon: ReactNode }; label: string }) => <span className="chip" style={{ color: s.color }}>{s.icon}{label}</span>;
 
-export function Drawer({ sel, lang, ageLevel, onClose }: { sel: Selection | null; lang: Lang; ageLevel: "fresh" | "late" | "stale"; onClose: () => void }) {
+/** Step between the gauges of one severity in the chosen area without closing the sheet (the dock is hidden behind it on phones). */
+export interface Cycle { label: string; index: number; total: number; onPrev: () => void; onNext: () => void }
+
+export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection | null; lang: Lang; ageLevel: "fresh" | "late" | "stale"; cycle: Cycle | null; onClose: () => void }) {
   const [dy, setDy] = useState(0);
   const y0 = useRef<number | null>(null);
+  const x0 = useRef<number | null>(null);
   const box = useRef<HTMLElement>(null);
   useEffect(() => setDy(0), [sel]);
   useDialog(box, onClose, sel !== null);
   if (!sel) return null;
-  // Mobile bottom sheet: drag the handle down to dismiss.
-  const down = (e: React.PointerEvent) => { y0.current = e.clientY; e.currentTarget.setPointerCapture(e.pointerId); };
+  // Mobile bottom sheet: drag the handle down to dismiss, or swipe it sideways to step to the previous/next gauge.
+  const down = (e: React.PointerEvent) => { y0.current = e.clientY; x0.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); };
   const move = (e: React.PointerEvent) => { if (y0.current != null) setDy(Math.max(0, e.clientY - y0.current)); };
-  const up = () => { if (y0.current == null) return; y0.current = null; if (dy > 70) onClose(); else setDy(0); };
+  const up = (e: React.PointerEvent) => {
+    if (y0.current == null) return;
+    const dx = x0.current == null ? 0 : e.clientX - x0.current;
+    y0.current = null; x0.current = null;
+    if (cycle && Math.abs(dx) > 60 && Math.abs(dx) > dy) { setDy(0); if (dx < 0) cycle.onNext(); else cycle.onPrev(); return; }
+    if (dy > 70) onClose(); else setDy(0);
+  };
   const urgent = sel.kind === "station" && (sel.props.status === "DANGER" || sel.props.status === "WARNING");
   return (
     <aside ref={box} role="dialog" aria-label={t(lang, sel.kind === "station" ? "gaugeDetails" : "clusterDetails")}
       className="sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(68%,calc(100dvh-17.5rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
       style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--fui-surface)" }}>
       <div className="md:hidden touch-none py-2" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="grab" /></div>
-      <div className="flex items-center justify-between">
-        <span className="lbl">{t(lang, sel.kind === "station" ? "riverGauge" : "communityReport")}</span>
-        <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
+      <div className="flex items-center justify-between gap-1">
+        {cycle && cycle.total > 1 ? (
+          <div className="-ml-2 flex min-w-0 items-center" role="group" aria-label={cycle.label}>
+            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onPrev} aria-label={`${t(lang, "prevGauge")}: ${cycle.label}`}><ChevronLeft size={20} aria-hidden /></button>
+            <span className="num truncate text-[13px] font-semibold" aria-live="polite">{cycle.index} {t(lang, "ofWord")} {cycle.total} · {cycle.label}</span>
+            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onNext} aria-label={`${t(lang, "nextGauge")}: ${cycle.label}`}><ChevronRight size={20} aria-hidden /></button>
+          </div>
+        ) : <span className="lbl">{t(lang, sel.kind === "station" ? "riverGauge" : "communityReport")}</span>}
+        <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 shrink-0 !px-0"><X size={20} aria-hidden /></button>
       </div>
       {sel.kind === "station" ? <StationPanel p={sel.props} lang={lang} ageLevel={ageLevel} /> : <ClusterPanel p={sel.props} lang={lang} />}
       {/* The safe action stays on screen however far the sheet is scrolled. */}

@@ -1,12 +1,15 @@
 /*
- * Adapted from ui-vault `svg-ripple-pulse` (https://github.com/Aidilzin/ui-vault @ c499b00, MIT; itself adapted from Eldora UI).
- * Same motion (scale .35 -> 1, opacity .75 -> 0, 2.8s cubic-bezier(.22,1,.36,1), 0.7s stagger, static reduced-motion ring).
- * Changed for map markers: HTML rings instead of SVG circles (transform/opacity composite on the GPU, no canvas repaint),
- * 2 rings, 48px, no label, colour from --dot-danger.
+ * Danger-gauge pulse. Motion adapted from ui-vault `svg-ripple-pulse` (https://github.com/Aidilzin/ui-vault @ c499b00, MIT;
+ * itself adapted from Eldora UI), retuned to match the original map pulse: one disc growing from r=12 to r=26 px
+ * (52 px box, scale .46 -> 1) with a 14% red fill and a 60% red edge, fading out over 1.8 s, linear, looping.
+ * HTML element + transform/opacity, so the compositor animates it without repainting the WebGL map.
+ *
+ * IMPORTANT: never set `position` on the element handed to `new maplibregl.Marker({ element })`.
+ * MapLibre positions that element with `position: absolute` + translate; overriding it (it was `relative` once)
+ * lays the markers out in normal flow and every ripple drifts away from its gauge. Style the child instead.
  */
-.uv-ripple { position: relative; width: 48px; height: 48px; pointer-events: none; }
-.uv-ripple-ring { position: absolute; inset: 0; border-radius: 9999px; border: 1.5px solid var(--dot-danger, #dc2626); opacity: 0; transform: scale(.35);
-  animation: uv-ripple 2.8s cubic-bezier(.22, 1, .36, 1) infinite; will-change: transform, opacity; }
-.uv-ripple-ring:nth-child(2) { animation-delay: .7s; }
-@keyframes uv-ripple { 0% { transform: scale(.35); opacity: .75; } 100% { transform: scale(1); opacity: 0; } }
-@media (prefers-reduced-motion: reduce) { .uv-ripple-ring { animation: none; opacity: .35; transform: scale(.75); } .uv-ripple-ring:nth-child(2) { display: none; } }
+.uv-ripple-host { width: 52px; height: 52px; pointer-events: none; }
+.uv-ripple { position: absolute; inset: 0; border-radius: 9999px; background: rgb(220 38 38 / .14); border: 2px solid rgb(220 38 38 / .6);
+  transform: scale(.46); opacity: 0; animation: uv-ripple 1.8s linear infinite; will-change: transform, opacity; }
+@keyframes uv-ripple { from { transform: scale(.46); opacity: 1; } to { transform: scale(1); opacity: 0; } }
+@media (prefers-reduced-motion: reduce) { .uv-ripple { animation: none; transform: scale(.7); opacity: .5; } }

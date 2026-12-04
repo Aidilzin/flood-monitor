@@ -1,9 +1,10 @@
-import { Clock, CloudRain, Pause, Play, SlidersHorizontal, X } from "lucide-react";
+import { Clock, CloudRain, SlidersHorizontal, X } from "lucide-react";
 import { useState } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
 import type { Bundle, RadarData } from "../types";
 import { useDismiss } from "../useDialog";
+import { RadarBar } from "./RadarBar";
 
 export type Severity = "DANGER" | "WARNING" | "ALERT";
 const SEV: { k: Severity; key: "danger" | "warningSev" | "alert"; dot: string; text: string }[] = [
@@ -16,7 +17,7 @@ export interface Attention { id: string; name: string; district: string | null; 
 interface Props {
   bundle: Bundle | null; lang: Lang; error: string | null;
   radarOn: boolean; onRadar: (v: boolean) => void; radar: RadarData | null;
-  frame: number; playing: boolean; onFrame: (i: number) => void; onPlaying: (p: boolean) => void;
+  frame: number; playing: boolean; radarLoaded: number[]; onFrame: (i: number) => void; onPlaying: (p: boolean) => void;
   showBad: boolean; onShowBad: (v: boolean) => void; showNormal: boolean; onShowNormal: (v: boolean) => void;
   regionLabel: string; counts: Record<Severity, number>; national: Record<Severity, number>;
   attention: Attention[]; onPick: (id: string) => void; onJump: (s: Severity) => void;
@@ -50,10 +51,6 @@ export function Dock(p: Props) {
   useDismiss(filters, () => setFilters(false), "filters");
   const m = p.bundle?.meta, c = m?.counts;
   const age = dataAge(m?.jps_last_sync_utc);
-  const f = p.radar?.frames[p.frame];
-  const clock = (sec: number) => fmtMyt(new Date(sec * 1000).toISOString());
-  const time = f ? clock(f.time) : "—";
-  const span = p.radar && p.radar.frames.length ? `${clock(p.radar.frames[0]!.time)}–${clock(p.radar.frames[p.radar.frames.length - 1]!.time)} MYT` : "";
   const natTotal = p.national.DANGER + p.national.WARNING + p.national.ALERT;
   const regTotal = p.counts.DANGER + p.counts.WARNING + p.counts.ALERT;
   const ageStr = ageText(age.min, p.lang);
@@ -127,14 +124,7 @@ export function Dock(p: Props) {
             <button type="button" data-popover="filters" className="btn" aria-pressed={filters} aria-expanded={filters} onClick={() => setFilters(!filters)}><SlidersHorizontal size={16} aria-hidden />{t(p.lang, "filters")}</button>
           </div>
         </div>
-        {p.radarOn && p.radar && (
-          <div className="fade flex items-center gap-1 border-t border-[var(--fui-border)] pt-1" role="group" aria-label={t(p.lang, "radarPlayback")}>
-            <button type="button" className="btn shrink-0 !px-0" onClick={() => p.onPlaying(!p.playing)} aria-label={p.playing ? t(p.lang, "radarPause") : t(p.lang, "radarPlay")}>{p.playing ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
-            <input type="range" min={0} max={p.radar.frames.length - 1} value={p.frame} onChange={(e) => { p.onPlaying(false); p.onFrame(Number(e.target.value)); }}
-              aria-label={t(p.lang, "radarTime")} aria-valuetext={`${time} MYT`} title={span} className="h-11 min-w-0 flex-1" style={{ accentColor: "var(--fui-signal-active)" }} />
-            <span className="num w-[4.75rem] shrink-0 pr-2 text-right text-[13px] font-semibold">{time} <span className="text-xs font-medium text-[var(--fui-ink-muted)]">MYT</span></span>
-          </div>
-        )}
+        {p.radarOn && p.radar && <RadarBar lang={p.lang} radar={p.radar} frame={p.frame} playing={p.playing} loaded={p.radarLoaded} onFrame={p.onFrame} onPlaying={p.onPlaying} />}
       </section>
     </div>
   );
