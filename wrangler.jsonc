@@ -13,15 +13,13 @@
     {
       "binding": "DB",
       "database_name": "flood-db",
-      // Replace with the id printed by `wrangler d1 create flood-db` before deploying.
-      "database_id": "00000000-0000-0000-0000-000000000000",
+      "database_id": "0fcd0f23-3f51-47c5-9855-c7c03c0a6002",
       "migrations_dir": "migrations"
     }
   ],
   "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "flood-snapshots" }],
   "kv_namespaces": [
-    // Replace with the id printed by `wrangler kv namespace create geo-cache`.
-    { "binding": "GEO_CACHE", "id": "00000000000000000000000000000000" }
+    { "binding": "GEO_CACHE", "id": "66638d7b920145e6a41c3e4e7291e1ee" }
   ],
   "vars": {
     // States kept in D1 (history, rise rate). Others are served from the R2 snapshot only.
