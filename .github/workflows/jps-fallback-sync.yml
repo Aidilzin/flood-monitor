@@ -1,0 +1,23 @@
+# Manual-only fallback for the Cloudflare free-tier CPU limit (Error 1102 in `wrangler tail`).
+# Enable the schedule only after setting JPS_MODE="external" in wrangler.jsonc and redeploying. See README "CPU fallback".
+name: JPS fallback sync
+on:
+  workflow_dispatch:
+  # schedule:
+  #   - cron: "*/15 * * * *"   # JPS refreshes ~every 15 min; GitHub may delay or skip scheduled runs under load.
+permissions: {}
+concurrency: { group: jps-fallback-sync, cancel-in-progress: false }
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false, sparse-checkout: scripts, sparse-checkout-cone-mode: true }
+      - uses: actions/setup-node@v4
+        with: { node-version: 22 }
+      - name: Upload JPS rows to the Worker
+        env:
+          FLOOD_URL: ${{ secrets.FLOOD_URL }}
+          ADMIN_SYNC_TOKEN: ${{ secrets.ADMIN_SYNC_TOKEN }}
+        run: node scripts/external-jps-sync.mjs

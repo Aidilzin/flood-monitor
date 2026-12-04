@@ -1,0 +1,36 @@
+{
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "flood-monitor",
+  "main": "src/worker/index.ts",
+  "compatibility_date": "2026-12-01",
+  "assets": {
+    "not_found_handling": "single-page-application",
+    // /api/* must always reach the Worker, never the SPA fallback.
+    "run_worker_first": ["/api/*"]
+  },
+  "triggers": { "crons": ["*/5 * * * *"] },
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "flood-db",
+      // Replace with the id printed by `wrangler d1 create flood-db` before deploying.
+      "database_id": "00000000-0000-0000-0000-000000000000",
+      "migrations_dir": "migrations"
+    }
+  ],
+  "r2_buckets": [{ "binding": "BUCKET", "bucket_name": "flood-snapshots" }],
+  "kv_namespaces": [
+    // Replace with the id printed by `wrangler kv namespace create geo-cache`.
+    { "binding": "GEO_CACHE", "id": "00000000000000000000000000000000" }
+  ],
+  "vars": {
+    // States kept in D1 (history, rise rate). Others are served from the R2 snapshot only.
+    // Reason: D1 free tier = ~100k rows written/day. Use "*" only on a paid plan.
+    "PERSIST_STATES": "SELANGOR,KUALA LUMPUR,PUTRAJAYA",
+    // "worker" = the cron fetches and parses JPS. Set "external" if wrangler tail shows Error 1102 (CPU limit);
+    // then scripts/external-jps-sync.mjs uploads JPS rows to /api/admin/ingest-jps instead.
+    "JPS_MODE": "worker",
+    "TURNSTILE_SITE_KEY": "1x00000000000000000000AA"
+  },
+  "observability": { "enabled": true }
+}

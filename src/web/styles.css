@@ -1,0 +1,36 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+@import "./vault/fui-tactical.css"; /* ui-vault: style-fui-tactical tokens */
+
+:root {
+  /* Flood status colours on dark HUD surfaces (all >= 7:1 on --fui-surface). */
+  --st-normal: #34d399; --st-alert: #fbbf24; --st-warning: #fb923c; --st-danger: #fb7185;
+  --tel-ok: var(--fui-signal-ok); --tel-warn: var(--fui-signal-warn); --tel-danger: var(--fui-signal-fault);
+  --tel-muted: var(--fui-ink-muted); --tel-line: var(--fui-signal-active);
+  --mot-accent: var(--fui-signal-active); --mot-ink: var(--fui-ink);
+  --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace; /* system fonts: no font CDN */
+}
+html, body, #root { height: 100%; margin: 0; overflow: hidden; }
+body { font-family: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; background: var(--fui-canvas); color: var(--fui-ink); overscroll-behavior: none; }
+
+/* Panels: fui-tactical surface, sharp radius, hairline border. */
+.hud-solid { background: var(--fui-surface) !important; }
+.hud { background: color-mix(in srgb, var(--fui-surface) 94%, transparent); border: 1px solid var(--fui-border-strong); border-radius: var(--fui-radius); color: var(--fui-ink); }
+.mono { font-family: var(--font-mono); font-variant-numeric: tabular-nums; letter-spacing: .04em; }
+.lbl { font-family: var(--font-mono); font-size: 11px; letter-spacing: .08em; text-transform: uppercase; color: var(--fui-ink-muted); }
+.btn { min-height: 44px; min-width: 44px; display: inline-flex; align-items: center; justify-content: center; gap: .4rem; border-radius: var(--fui-radius); border: 1px solid var(--fui-border-strong); background: var(--fui-elevated); color: var(--fui-ink); font-weight: 600; font-size: 14px; padding: 0 .75rem; cursor: pointer; }
+.btn:hover { border-color: var(--fui-signal-active); }
+.btn[aria-pressed="true"], .btn[aria-checked="true"] { background: #0c4a6e; border-color: var(--fui-signal-active); }
+.btn:focus-visible, button:focus-visible, input:focus-visible, textarea:focus-visible { outline: 2px solid var(--fui-signal-active); outline-offset: 2px; }
+.btn-primary { background: #be123c; border-color: #fb7185; color: #fff; }
+.btn-primary:disabled { background: var(--fui-elevated); border-color: var(--fui-border); color: var(--fui-ink-muted); cursor: not-allowed; }
+.chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 7px; border-radius: 3px; border: 1px solid currentColor; font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase; font-weight: 600; }
+.sheet { animation: sheetIn .18s ease-out; }
+@keyframes sheetIn { from { transform: translateY(16px); opacity: 0; } to { transform: none; opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .sheet { animation: none; } }
+
+.maplibregl-ctrl-attrib { font-size: 10px; }
+.maplibregl-ctrl-group button { width: 44px; height: 44px; }
+.cluster-pin { cursor: pointer; filter: drop-shadow(0 1px 3px rgba(0,0,0,.45)); }
+.safe-bottom { padding-bottom: max(.75rem, env(safe-area-inset-bottom)); }
+.safe-bottom-fab { bottom: max(.75rem, env(safe-area-inset-bottom)); }

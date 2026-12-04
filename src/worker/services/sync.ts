@@ -1,0 +1,244 @@
+import type {
+  ClusterRecord, ElevatedStation, ReportRow, SnapshotMeta, StationRecord, WarningRecord,
+} from "../../shared/types";
+import { HISTORY_KEEP_MS, R2_KEYS, REPORT_RETAIN_MS } from "../../shared/constants";
+import { fetchJps, mergeThresholds } from "../adapters/jps";
+import { fetchWarnings, isActive, isRelevant } from "../adapters/met-warnings";
+import { buildClusters, type Place } from "./clustering";
+import { computeRiseRate } from "./rise";
+import {
+  LATEST_CACHE, activeWarningsJson, clustersFeatureCollection, composeLatest, countStations,
+  elevatedStations, putJson, stationsFeatureCollection,
+} from "./snapshot";
+
+interface StoredMeta { jps_last_sync_utc: string | null; warnings_last_sync_utc: string | null; counts: Omit<SnapshotMeta["counts"], "active_clusters"> }
+export interface Corroboration { generated: string; elevated: ElevatedStation[]; places: [number, number, string, string | null][] }
+
+export interface SyncSummary {
+  ok: boolean; jps: string; warnings: string;
+  stations: number; persisted: number; stationRowsWritten: number; historyRowsWritten: number;
+  warningsStored: number; clusters: number; reportsPurged: number; ms: number; errors: string[];
+}
+
+const chunk = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
+const placeholders = (n: number) => Array(n).fill("?").join(",");
+
+export function persistedFilter(raw: string): (state: string) => boolean {
+  const v = raw.trim();
+  if (v === "*") return () => true;
+  const set = new Set(v.split(",").map((s) => s.trim().toUpperCase()).filter(Boolean));
+  return (state) => set.has(state);
+}
+
+async function getText(b: R2Bucket, key: string): Promise<string | null> {
+  const o = await b.get(key);
+  return o ? await o.text() : null;
+}
+
+const UPSERT_STATION = `INSERT INTO stations (station_id,name,district,state,lat,lng,geohash6,water_level,normal_level,alert_level,warning_level,danger_level,rainfall_1h,rainfall_status,trend,rise_rate_m_per_hr,status,health,health_reason,last_updated_utc,ingested_at_utc)
+VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+ON CONFLICT(station_id) DO UPDATE SET name=excluded.name,district=excluded.district,state=excluded.state,lat=excluded.lat,lng=excluded.lng,geohash6=excluded.geohash6,
+water_level=excluded.water_level,normal_level=COALESCE(excluded.normal_level,normal_level),alert_level=COALESCE(excluded.alert_level,alert_level),
+warning_level=COALESCE(excluded.warning_level,warning_level),danger_level=COALESCE(excluded.danger_level,danger_level),
+rainfall_1h=excluded.rainfall_1h,rainfall_status=excluded.rainfall_status,trend=excluded.trend,rise_rate_m_per_hr=excluded.rise_rate_m_per_hr,
+status=excluded.status,health=excluded.health,health_reason=excluded.health_reason,last_updated_utc=excluded.last_updated_utc,ingested_at_utc=excluded.ingested_at_utc`;
+
+function stationBinds(s: StationRecord): (string | number | null)[] {
+  return [s.station_id, s.name, s.district, s.state, s.lat, s.lng, s.geohash6, s.water_level, s.normal_level, s.alert_level,
+    s.warning_level, s.danger_level, s.rainfall_1h, s.rainfall_status, s.trend, s.rise_rate_m_per_hr, s.status, s.health,
+    s.health_reason, s.last_updated_utc, s.ingested_at_utc];
+}
+
+interface PrevRow {
+  station_id: string; last_updated_utc: string | null; health: string; status: string; rise_rate_m_per_hr: number | null;
+  normal_level: number | null; alert_level: number | null; warning_level: number | null; danger_level: number | null;
+}
+
+/** Step 2-3: write only stations whose reading, health or status actually changed. */
+async function syncStations(env: Env, all: StationRecord[], nowMs: number, sum: SyncSummary): Promise<StationRecord[]> {
+  const isPersisted = persistedFilter(String(env.PERSIST_STATES));
+  const persisted = all.filter((s) => isPersisted(s.state));
+  sum.persisted = persisted.length;
+  if (!persisted.length) return all;
+
+  const prevRows = (await env.DB.prepare(
+    "SELECT station_id,last_updated_utc,health,status,rise_rate_m_per_hr,normal_level,alert_level,warning_level,danger_level FROM stations",
+  ).all<PrevRow>()).results;
+  const prev = new Map(prevRows.map((r) => [r.station_id, r]));
+
+  const since = new Date(nowMs - 130 * 60_000).toISOString();
+  const hist = (await env.DB.prepare(
+    "SELECT station_id,water_level,recorded_at_utc FROM station_readings_history WHERE recorded_at_utc >= ? ORDER BY recorded_at_utc",
+  ).bind(since).all<{ station_id: string; water_level: number; recorded_at_utc: string }>()).results;
+  const histBy = new Map<string, { t: number; v: number }[]>();
+  for (const h of hist) (histBy.get(h.station_id) ?? histBy.set(h.station_id, []).get(h.station_id)!).push({ t: Date.parse(h.recorded_at_utc), v: h.water_level });
+
+  const stmts: D1PreparedStatement[] = [];
+  const out = new Map<string, StationRecord>();
+  for (const raw of persisted) {
+    const p = prev.get(raw.station_id);
+    let s = mergeThresholds(raw, p);
+    const isNewReading = !p || p.last_updated_utc !== s.last_updated_utc;
+    if (s.water_level !== null && s.last_updated_utc && s.health !== "FAULTY") {
+      const pts = [...(histBy.get(s.station_id) ?? [])];
+      if (isNewReading) pts.push({ t: Date.parse(s.last_updated_utc), v: s.water_level });
+      s = { ...s, rise_rate_m_per_hr: isNewReading ? computeRiseRate(pts) : p?.rise_rate_m_per_hr ?? computeRiseRate(pts) };
+    }
+    out.set(s.station_id, s);
+    const changed = isNewReading || p!.health !== s.health || p!.status !== s.status;
+    if (changed) {
+      stmts.push(env.DB.prepare(UPSERT_STATION).bind(...stationBinds(s)));
+      sum.stationRowsWritten++;
+      if (isNewReading && s.health !== "FAULTY" && s.water_level !== null && s.last_updated_utc) {
+        stmts.push(env.DB.prepare("INSERT OR IGNORE INTO station_readings_history (station_id,water_level,recorded_at_utc) VALUES (?,?,?)")
+          .bind(s.station_id, s.water_level, s.last_updated_utc));
+        sum.historyRowsWritten++;
+      }
+    }
+  }
+  // Deleting nothing writes nothing, so this is free on quiet runs.
+  stmts.push(env.DB.prepare("DELETE FROM station_readings_history WHERE recorded_at_utc < ?").bind(new Date(nowMs - HISTORY_KEEP_MS).toISOString()));
+  for (const part of chunk(stmts, 60)) await env.DB.batch(part);
+  return all.map((s) => out.get(s.station_id) ?? mergeThresholds(s, undefined));
+}
+
+async function syncWarnings(env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary): Promise<void> {
+  if (fetched) {
+    const rel = fetched.filter(isRelevant);
+    const known = new Set((await env.DB.prepare("SELECT id FROM weather_warnings").all<{ id: string }>()).results.map((r) => r.id));
+    const stmts = rel.filter((w) => !known.has(w.id)).map((w) =>
+      env.DB.prepare("INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)")
+        .bind(w.id, w.heading_en, w.heading_bm, w.text_en, w.text_bm, w.instruction_en, w.instruction_bm, w.valid_from_utc, w.valid_to_utc, w.issued_at_utc, nowIso));
+    sum.warningsStored = stmts.length;
+    stmts.push(env.DB.prepare("UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND valid_to_utc < ?").bind(nowIso, nowIso));
+    stmts.push(env.DB.prepare("DELETE FROM weather_warnings WHERE valid_to_utc < ?").bind(new Date(Date.parse(nowIso) - 7 * 864e5).toISOString()));
+    await env.DB.batch(stmts);
+  }
+}
+
+export async function activeWarningsFromDb(env: Env, nowIso: string): Promise<WarningRecord[]> {
+  const rows = (await env.DB.prepare(
+    "SELECT * FROM weather_warnings WHERE valid_from_utc <= ? AND valid_to_utc >= ? ORDER BY issued_at_utc DESC",
+  ).bind(nowIso, nowIso).all<Record<string, string | null>>()).results;
+  return rows.map((r) => ({ ...(r as unknown as WarningRecord), title_en: r.heading_en ?? null }))
+    .filter((w) => isRelevant(w) && isActive(w, Date.parse(nowIso)));
+}
+
+/** Expire reports (hidden at expires_at, purged with their photo after 7 days) and rewrite only changed clusters. */
+export async function recomputeClusters(
+  env: Env, nowIso: string, warnings: WarningRecord[], corr: Corroboration, sum?: SyncSummary,
+): Promise<{ clusters: ClusterRecord[]; reports: ReportRow[] }> {
+  const old = (await env.DB.prepare("SELECT id,media_r2_key FROM citizen_reports WHERE expires_at_utc < ?")
+    .bind(new Date(Date.parse(nowIso) - REPORT_RETAIN_MS).toISOString()).all<{ id: string; media_r2_key: string | null }>()).results;
+  if (old.length) {
+    const keys = old.map((r) => r.media_r2_key).filter((k): k is string => !!k);
+    if (keys.length) await env.BUCKET.delete(keys);
+    for (const part of chunk(old, 50)) await env.DB.prepare(`DELETE FROM citizen_reports WHERE id IN (${placeholders(part.length)})`).bind(...part.map((r) => r.id)).run();
+    if (sum) sum.reportsPurged = old.length;
+  }
+  const reports = (await env.DB.prepare("SELECT * FROM citizen_reports WHERE expires_at_utc > ?").bind(nowIso).all<ReportRow>()).results;
+  const places: Place[] = corr.places.map(([lat, lng, state, district]) => ({ lat, lng, state, district }));
+  const clusters = buildClusters(reports, { warnings, elevated: corr.elevated, places }, nowIso);
+
+  const existing = (await env.DB.prepare("SELECT * FROM incident_clusters").all<ClusterRecord>()).results;
+  const exMap = new Map(existing.map((c) => [c.cluster_id, c]));
+  const same = (a: ClusterRecord, b: ClusterRecord) => a.report_count === b.report_count && a.trust_tier === b.trust_tier &&
+    a.max_depth === b.max_depth && a.corroboration_summary === b.corroboration_summary && a.center_lat === b.center_lat && a.center_lng === b.center_lng;
+  const stmts: D1PreparedStatement[] = [];
+  for (const c of clusters) {
+    const e = exMap.get(c.cluster_id);
+    if (e && same(e, c)) continue;
+    stmts.push(env.DB.prepare("INSERT OR REPLACE INTO incident_clusters (cluster_id,geohash6,center_lat,center_lng,label,report_count,max_depth,trust_tier,corroboration_summary,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?)")
+      .bind(c.cluster_id, c.geohash6, c.center_lat, c.center_lng, c.label, c.report_count, c.max_depth, c.trust_tier, c.corroboration_summary, c.updated_at_utc));
+  }
+  const live = new Set(clusters.map((c) => c.cluster_id));
+  for (const e of existing) if (!live.has(e.cluster_id)) stmts.push(env.DB.prepare("DELETE FROM incident_clusters WHERE cluster_id=?").bind(e.cluster_id));
+  for (const part of chunk(stmts, 60)) await env.DB.batch(part);
+  return { clusters, reports };
+}
+
+/** Assemble latest.json from the pre-serialised station parts and the current clusters/warnings. */
+export async function publishLatest(
+  env: Env, nowIso: string, meta: StoredMeta, stationsFc: string, warnings: WarningRecord[], clusters: ClusterRecord[], reports: ReportRow[],
+): Promise<void> {
+  const full: SnapshotMeta = { generated_at_utc: nowIso, jps_last_sync_utc: meta.jps_last_sync_utc, warnings_last_sync_utc: meta.warnings_last_sync_utc,
+    counts: { ...meta.counts, active_clusters: clusters.length } };
+  await putJson(env.BUCKET, R2_KEYS.latest, composeLatest(full, activeWarningsJson(warnings), stationsFc, clustersFeatureCollection(clusters, reports)), LATEST_CACHE);
+}
+
+/** Used after a citizen report: no JPS fetch, no station re-serialisation. */
+export async function refreshSnapshotFromState(env: Env, nowMs = Date.now()): Promise<void> {
+  const nowIso = new Date(nowMs).toISOString();
+  const [fc, metaTxt, corrTxt] = await Promise.all([
+    getText(env.BUCKET, R2_KEYS.stationsFc), getText(env.BUCKET, R2_KEYS.stationsMeta), getText(env.BUCKET, R2_KEYS.corroboration)]);
+  if (!fc || !metaTxt || !corrTxt) return; // no cron has run yet; nothing to refresh
+  const warnings = await activeWarningsFromDb(env, nowIso);
+  const corr = JSON.parse(corrTxt) as Corroboration;
+  const { clusters, reports } = await recomputeClusters(env, nowIso, warnings, corr);
+  await publishLatest(env, nowIso, JSON.parse(metaTxt) as StoredMeta, fc, warnings, clusters, reports);
+}
+
+export async function loadCorroboration(env: Env): Promise<Corroboration> {
+  const t = await getText(env.BUCKET, R2_KEYS.corroboration);
+  return t ? (JSON.parse(t) as Corroboration) : { generated: "", elevated: [], places: [] };
+}
+
+export interface SyncOptions {
+  /** Already-classified stations from an external ingester: skips the JPS fetch and parse entirely. */
+  jpsStations?: StationRecord[];
+}
+
+export async function runSync(env: Env, nowMs = Date.now(), opts: SyncOptions = {}): Promise<SyncSummary> {
+  const t0 = Date.now();
+  const nowIso = new Date(nowMs).toISOString();
+  const sum: SyncSummary = { ok: true, jps: "skipped", warnings: "skipped", stations: 0, persisted: 0, stationRowsWritten: 0,
+    historyRowsWritten: 0, warningsStored: 0, clusters: 0, reportsPurged: 0, ms: 0, errors: [] };
+
+  // 1. Both upstreams concurrently; one failing never blocks the other.
+  // JPS_MODE=external: the cron never fetches/parses the 1.3 MB JPS file (CPU fallback); data arrives via /api/admin/ingest-jps.
+  const external = String(env.JPS_MODE) === "external" && !opts.jpsStations;
+  const jpsSource: Promise<StationRecord[]> | null = opts.jpsStations ? Promise.resolve(opts.jpsStations) : external ? null : fetchJps(nowMs);
+  const [jpsR, warnR] = await Promise.allSettled([jpsSource ?? Promise.reject(new Error("__external__")), fetchWarnings()]);
+  const prevMetaTxt = await getText(env.BUCKET, R2_KEYS.stationsMeta);
+  const prevMeta: StoredMeta = prevMetaTxt ? JSON.parse(prevMetaTxt) : { jps_last_sync_utc: null, warnings_last_sync_utc: null, counts: { live: 0, stale: 0, faulty: 0, alert: 0, warning: 0, danger: 0 } };
+  const meta: StoredMeta = { ...prevMeta };
+
+  let corr = await loadCorroboration(env);
+  let stationsFc: string | null = null;
+
+  if (jpsR.status === "fulfilled") {
+    sum.jps = "ok";
+    try {
+      const stations = await syncStations(env, jpsR.value, nowMs, sum);
+      sum.stations = stations.length;
+      stationsFc = stationsFeatureCollection(stations);
+      meta.jps_last_sync_utc = nowIso;
+      meta.counts = countStations(stations);
+      corr = { generated: nowIso, elevated: elevatedStations(stations),
+        places: stations.filter((s) => s.health !== "FAULTY").map((s) => [s.lat, s.lng, s.state, s.district]) };
+    } catch (e) { sum.ok = false; sum.jps = "db-error"; sum.errors.push(`stations: ${(e as Error).message}`); }
+  } else if (external) { sum.jps = "external"; }
+  else { sum.ok = false; sum.jps = "failed"; sum.errors.push(`jps: ${(jpsR.reason as Error).message}`); }
+
+  if (warnR.status === "fulfilled") {
+    try { await syncWarnings(env, warnR.value, nowIso, sum); sum.warnings = "ok"; meta.warnings_last_sync_utc = nowIso; }
+    catch (e) { sum.ok = false; sum.warnings = "db-error"; sum.errors.push(`warnings: ${(e as Error).message}`); }
+  } else { sum.ok = false; sum.warnings = "failed"; sum.errors.push(`warnings: ${(warnR.reason as Error).message}`); }
+
+  // 4-6. Clusters, then the single R2 bundle (stale station data is reused if JPS failed).
+  const warnings = await activeWarningsFromDb(env, nowIso);
+  const { clusters, reports } = await recomputeClusters(env, nowIso, warnings, corr, sum);
+  sum.clusters = clusters.length;
+  if (stationsFc) {
+    await Promise.all([
+      putJson(env.BUCKET, R2_KEYS.stationsFc, stationsFc, "private, max-age=0"),
+      putJson(env.BUCKET, R2_KEYS.corroboration, JSON.stringify(corr), "private, max-age=0"),
+    ]);
+  }
+  await putJson(env.BUCKET, R2_KEYS.stationsMeta, JSON.stringify(meta), "private, max-age=0");
+  const fc = stationsFc ?? (await getText(env.BUCKET, R2_KEYS.stationsFc));
+  if (fc) await publishLatest(env, nowIso, meta, fc, warnings, clusters, reports);
+  else sum.errors.push("no station snapshot available yet; latest.json not written");
+  sum.ms = Date.now() - t0;
+  return sum;
+}
