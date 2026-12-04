@@ -18,8 +18,8 @@ export interface MapHandle {
   center(): { lng: number; lat: number };
   zoomIn(): void;
   zoomOut(): void;
-  /** Centre on the user's position; rejects when geolocation is unavailable or denied. */
-  locate(): Promise<void>;
+  /** Centre on the user's position; resolves with it, rejects when geolocation is unavailable or denied. */
+  locate(): Promise<{ lng: number; lat: number } | void>;
 }
 
 const PALETTE = {
@@ -63,6 +63,8 @@ interface Props {
   radarFrame: number;
   theme: Theme;
   selectedId: string | null;
+  /** Readings older than an hour: dim and hollow the gauge dots. */
+  stale: boolean;
   onSelect: (s: Selection | null) => void;
   crosshair: boolean;
   initialRegion: RegionKey;
@@ -77,19 +79,21 @@ const STATUS_LAYERS = [
   { id: "st-danger", status: "DANGER", color: "#dc2626", opacity: 1, base: 11.5, halo: 2 },
 ] as const;
 
-export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, onSelect, crosshair, initialRegion, inset }: Props) {
+export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, stale, onSelect, crosshair, initialRegion, inset }: Props) {
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
-  const markers = useRef<{ id: string; el: HTMLElement; m: maplibregl.Marker }[]>([]);
+  const clusterMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string }>());
+  const rippleMk = useRef(new Map<string, maplibregl.Marker>());
+  const radarSt = useRef<{ active: "a" | "b" | null; url: string; token: number }>({ active: null, url: "", token: 0 });
   const userDot = useRef<maplibregl.Marker | null>(null);
   const insetRef = useRef(inset);
   insetRef.current = inset;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
-  const latest = useRef({ bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme });
-  latest.current = { bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme };
+  const latest = useRef({ bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale });
+  latest.current = { bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale };
 
   useImperativeHandle(ref, () => ({
     flyToRegion(r) {
@@ -107,7 +111,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     zoomIn() { mapRef.current?.zoomIn({ duration: 200 }); },
     zoomOut() { mapRef.current?.zoomOut({ duration: 200 }); },
     locate() {
-      return new Promise<void>((res, rej) => {
+      return new Promise<{ lng: number; lat: number } | void>((res, rej) => {
         if (!navigator.geolocation) { rej(new Error("Location is not available on this device")); return; }
         navigator.geolocation.getCurrentPosition((p) => {
           const m = mapRef.current; if (!m) { res(); return; }
@@ -119,53 +123,116 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
             userDot.current = new maplibregl.Marker({ element: d }).setLngLat(ll).addTo(m);
           } else userDot.current.setLngLat(ll);
           m.flyTo({ center: ll, zoom: Math.max(m.getZoom(), 13), essential: true });
-          res();
+          res({ lng: ll[0], lat: ll[1] });
         }, () => rej(new Error("Location permission denied or unavailable")), { enableHighAccuracy: true, timeout: 10_000, maximumAge: 30_000 });
       });
     },
   }));
 
-  function sync() {
+  /** Stations source plus keyed marker diffs. Runs only when the snapshot changes, never per radar frame. */
+  function syncData() {
     const map = mapRef.current; if (!map || !ready.current) return;
-    const { bundle: b, showStaleFaulty: bad, showNormal: normal, radar: rd, radarOn: on, radarFrame: fr, selectedId: sid } = latest.current;
+    const { bundle: b, selectedId: sid } = latest.current;
     (map.getSource("stations") as maplibregl.GeoJSONSource | undefined)?.setData((b?.stations ?? { type: "FeatureCollection", features: [] }) as never);
+
+    // Report-cluster pins: only add, replace or remove the ones whose data changed.
+    const want = new Map((b?.clusters.features ?? []).map((f) => [f.properties.id, f]));
+    const sig = (p: ClusterProps) => `${p.updated}|${p.count}|${p.maxDepth}|${p.tier}`;
+    for (const [id, x] of clusterMk.current) { const f = want.get(id); if (!f || x.sig !== sig(f.properties)) { x.m.remove(); clusterMk.current.delete(id); } }
+    for (const [id, f] of want) {
+      if (clusterMk.current.has(id)) continue;
+      const el = clusterElement(f.properties, id === sid); el.style.zIndex = "2";
+      el.addEventListener("click", (ev) => { ev.stopPropagation(); onSelectRef.current({ kind: "cluster", props: f.properties }); });
+      clusterMk.current.set(id, { el, m: new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map), sig: sig(f.properties) });
+    }
+
+    // Danger gauges get a CSS ripple (compositor-only) instead of a per-frame WebGL paint update.
+    const danger = new Map((b?.stations.features ?? []).filter((f) => f.properties.health === "LIVE" && f.properties.status === "DANGER").map((f) => [f.properties.id, f]));
+    for (const [id, m] of rippleMk.current) if (!danger.has(id)) { m.remove(); rippleMk.current.delete(id); }
+    for (const [id, f] of danger) {
+      if (rippleMk.current.has(id)) continue;
+      const el = document.createElement("div"); el.className = "uv-ripple"; el.setAttribute("aria-hidden", "true"); el.style.zIndex = "1";
+      el.innerHTML = '<span class="uv-ripple-ring"></span><span class="uv-ripple-ring"></span>';
+      rippleMk.current.set(id, new maplibregl.Marker({ element: el, pitchAlignment: "map" }).setLngLat(f.geometry.coordinates).addTo(map));
+    }
+  }
+
+  function syncVisibility() {
+    const map = mapRef.current; if (!map || !ready.current) return;
+    const { showStaleFaulty: bad, showNormal: normal } = latest.current;
     map.setLayoutProperty("st-inactive", "visibility", bad ? "visible" : "none");
     map.setLayoutProperty("st-normal", "visibility", normal ? "visible" : "none");
-    map.setFilter("st-selected", ["==", ["get", "id"], sid ?? ""]);
+  }
 
-    markers.current.forEach((x) => x.m.remove());
-    markers.current = (b?.clusters.features ?? []).map((f) => {
-      const el = clusterElement(f.properties, f.properties.id === sid);
-      el.addEventListener("click", (ev) => { ev.stopPropagation(); onSelectRef.current({ kind: "cluster", props: f.properties }); });
-      return { id: f.properties.id, el, m: new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map) };
-    });
+  /** Readings older than an hour: dim every status colour and hollow the normal dots so green cannot be read as "safe". */
+  function applyStale() {
+    const map = mapRef.current; if (!map || !ready.current) return;
+    const st = latest.current.stale;
+    for (const l of STATUS_LAYERS) {
+      if (!map.getLayer(l.id)) continue;
+      const o = st ? (l.status === "NORMAL" ? 0.12 : 0.45) : l.opacity;
+      map.setPaintProperty(l.id, "circle-opacity", o);
+      map.setPaintProperty(l.id, "circle-stroke-opacity", st ? (l.status === "NORMAL" ? 0.7 : 0.45) : l.opacity);
+      if (l.status === "NORMAL") { map.setPaintProperty(l.id, "circle-stroke-color", st ? l.color : PALETTE[latest.current.theme].halo); map.setPaintProperty(l.id, "circle-stroke-width", st ? 1.5 : l.halo); }
+    }
+  }
 
-    // Radar: one raster source whose tiles are swapped per frame (tiles are browser-cached for 2 days, so
-    // replaying the loop costs nothing against RainViewer's 100 requests/min/IP limit).
-    const frame = rd?.frames[fr];
-    if (on && rd && frame) {
-      const src = map.getSource("radar") as maplibregl.RasterTileSource | undefined;
-      if (!src) {
-        map.addSource("radar", { type: "raster", tiles: [frame.tileUrl], tileSize: 256, maxzoom: rd.maxzoom });
-        map.addLayer({ id: "radar", type: "raster", source: "radar", paint: { "raster-opacity": 0.65, "raster-fade-duration": 0 } }, "st-inactive");
-      } else src.setTiles([frame.tileUrl]);
-      map.setLayoutProperty("radar", "visibility", "visible");
-    } else if (map.getLayer("radar")) map.setLayoutProperty("radar", "visibility", "none");
+  /** Radar double buffer: the next frame loads into the hidden layer and is swapped in once it is drawn, so playback never blanks or reloads the visible frame. */
+  function syncRadar() {
+    const map = mapRef.current; if (!map || !ready.current) return;
+    const { radar: rd, radarOn: on, radarFrame: fr } = latest.current;
+    const frame = rd?.frames[fr], st = radarSt.current;
+    if (!(on && rd && frame)) {
+      for (const k of ["a", "b"]) if (map.getLayer(`radar-${k}`)) map.setLayoutProperty(`radar-${k}`, "visibility", "none");
+      st.active = null; st.url = ""; st.token++; return;
+    }
+    for (const k of ["a", "b"] as const) {
+      const id = `radar-${k}`;
+      if (!map.getSource(id)) {
+        map.addSource(id, { type: "raster", tiles: [frame.tileUrl], tileSize: 256, maxzoom: rd.maxzoom });
+        map.addLayer({ id, type: "raster", source: id, paint: { "raster-opacity": 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 0, delay: 0 } } as never }, "st-inactive");
+      }
+      map.setLayoutProperty(id, "visibility", "visible");
+    }
+    if (st.active === null) { map.setPaintProperty("radar-a", "raster-opacity", 0.65); map.setPaintProperty("radar-b", "raster-opacity", 0); st.active = "a"; st.url = frame.tileUrl; return; }
+    if (st.url === frame.tileUrl) return;
+    const next = st.active === "a" ? "b" : "a", id = `radar-${next}`, token = ++st.token;
+    let done = false;
+    const swap = () => {
+      if (done || token !== st.token) return; done = true; map.off("sourcedata", onData);
+      map.setPaintProperty(id, "raster-opacity", 0.65); map.setPaintProperty(`radar-${st.active}`, "raster-opacity", 0);
+      st.active = next; st.url = frame.tileUrl;
+    };
+    const onData = (e: maplibregl.MapSourceDataEvent) => { if (e.sourceId === id && e.isSourceLoaded) swap(); };
+    map.on("sourcedata", onData);
+    (map.getSource(id) as maplibregl.RasterTileSource).setTiles([frame.tileUrl]);
+    setTimeout(swap, 2000); // never stay on a stale frame if a tile is slow
+  }
+
+  /** Dark basemap: tone down road lines and labels so severity pins are the brightest thing on the map. */
+  function calmDarkRoads(map: maplibregl.Map) {
+    for (const l of map.getStyle().layers ?? []) {
+      try {
+        if (l.type === "line" && /road|highway|motorway|street|bridge|tunnel|path|rail/i.test(l.id)) map.setPaintProperty(l.id, "line-opacity", 0.45);
+        else if (l.type === "symbol" && /road|highway|shield/i.test(l.id)) map.setPaintProperty(l.id, "text-opacity", 0.55);
+      } catch { /* a style layer without that property: leave it */ }
+    }
   }
 
   /** (Re)create the data layers. Runs on every style load, so a theme switch keeps stations, radar and selection. */
   function addDataLayers(map: maplibregl.Map, theme: Theme, onStation: () => void, bind: boolean) {
     const pal = PALETTE[theme];
+    if (theme === "dark") calmDarkRoads(map);
     map.addSource("stations", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     const live = ["==", ["get", "health"], "LIVE"] as never;
     map.addLayer({ id: "st-inactive", type: "circle", source: "stations", filter: ["!=", ["get", "health"], "LIVE"],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 12, 6], "circle-color": "#94a3b8", "circle-opacity": 0.6, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
-    // Strict z-order, bottom to top: normal < alert < warning < danger (pulse ring under the danger dots) < selection ring < report clusters (DOM markers).
+    // Strict z-order, bottom to top: normal < alert < warning < danger (static halo under the dots; the animated ripple is a DOM marker) < selection ring < report clusters (DOM markers).
     const add = (l: (typeof STATUS_LAYERS)[number]) => map.addLayer({ id: l.id, type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], l.status]],
       paint: { "circle-radius": radius(l.base), "circle-color": l.color, "circle-opacity": l.opacity, "circle-stroke-width": l.halo, "circle-stroke-color": pal.halo, "circle-stroke-opacity": l.opacity } });
     add(STATUS_LAYERS[0]); add(STATUS_LAYERS[1]); add(STATUS_LAYERS[2]);
     map.addLayer({ id: "st-pulse", type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], "DANGER"]],
-      paint: { "circle-radius": 12, "circle-color": "#dc2626", "circle-opacity": 0.12, "circle-stroke-width": 1.5, "circle-stroke-color": "#dc2626", "circle-stroke-opacity": 0.6 } });
+      paint: { "circle-radius": 17, "circle-color": "#dc2626", "circle-opacity": 0.12, "circle-stroke-width": 1.5, "circle-stroke-color": "#dc2626", "circle-stroke-opacity": 0.45 } });
     add(STATUS_LAYERS[3]);
     // Second cue besides hue (colour-blind safe): warning gets a small inner dot, danger a larger one.
     map.addLayer({ id: "st-core", type: "circle", source: "stations", filter: ["all", live, ["in", ["get", "status"], ["literal", ["WARNING", "DANGER"]]]],
@@ -191,30 +258,27 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
       style: BASEMAP[latest.current.theme], // free OpenStreetMap-based vector tiles, no token
       center: REGIONS[initialRegion].center, zoom: REGIONS[initialRegion].zoom,
       attributionControl: false, // credits live in the Info chip
+      pixelRatio: Math.min(window.devicePixelRatio || 1, 2), // 3x phone screens would draw 2.25x the pixels for no visible gain
     });
     mapRef.current = map;
     // A click on empty map closes the drawer; layer handlers run first and set this flag.
     let stationClicked = false;
     // style.load fires for the first style and for every setStyle() (theme switch). Layer listeners die with the old style, so they are re-added with it.
     let bound = false;
-    map.on("style.load", () => { addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true; sync(); });
+    map.on("style.load", () => {
+      addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true;
+      radarSt.current = { active: null, url: "", token: radarSt.current.token + 1 };
+      syncData(); syncVisibility(); applyStale(); syncRadar();
+      map.setFilter("st-selected", ["==", ["get", "id"], latest.current.selectedId ?? ""]);
+    });
     map.on("dataloading", () => setLoading(true));
     map.on("idle", () => setLoading(false));
     map.on("click", () => { if (!stationClicked) onSelectRef.current(null); stationClicked = false; });
-
-    let raf = 0;
-    const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const animate = (ts: number) => {
-      if (ready.current && !reduce && map.getLayer("st-pulse")) {
-        const k = (ts % 1800) / 1800;
-        map.setPaintProperty("st-pulse", "circle-radius", 12 + k * 14);
-        map.setPaintProperty("st-pulse", "circle-stroke-opacity", 0.6 * (1 - k));
-        map.setPaintProperty("st-pulse", "circle-opacity", 0.14 * (1 - k));
-      }
-      raf = requestAnimationFrame(animate);
+    return () => {
+      clusterMk.current.forEach((x) => x.m.remove()); clusterMk.current.clear();
+      rippleMk.current.forEach((m) => m.remove()); rippleMk.current.clear();
+      userDot.current?.remove(); userDot.current = null; map.remove(); mapRef.current = null; ready.current = false;
     };
-    raf = requestAnimationFrame(animate);
-    return () => { cancelAnimationFrame(raf); markers.current.forEach((x) => x.m.remove()); userDot.current?.remove(); userDot.current = null; map.remove(); mapRef.current = null; ready.current = false; };
   }, []);
 
   // Theme switch: replace the whole style (diff:false guarantees a fresh style.load) and rebuild layers on it.
@@ -227,10 +291,14 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     map.setStyle(BASEMAP[theme], { diff: false });
   }, [theme]);
 
-  useEffect(sync, [bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame]);
+  // Narrow effects: a radar frame never touches stations or markers, a snapshot never touches the radar.
+  useEffect(syncData, [bundle]);
+  useEffect(syncVisibility, [showStaleFaulty, showNormal]);
+  useEffect(applyStale, [stale]);
+  useEffect(syncRadar, [radar, radarOn, radarFrame]);
   // Selection changes only move the ring and toggle cluster pins; no marker rebuild.
   useEffect(() => {
-    markers.current.forEach((x) => { x.el.dataset.selected = String(x.id === selectedId); });
+    clusterMk.current.forEach((x, id) => { x.el.dataset.selected = String(id === selectedId); });
     const map = mapRef.current;
     if (map && ready.current) map.setFilter("st-selected", ["==", ["get", "id"], selectedId ?? ""]);
   }, [selectedId]);

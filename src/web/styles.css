@@ -1,6 +1,7 @@
 @import "tailwindcss";
 @import "@fontsource-variable/inter/wght.css"; /* self-hosted (font-src 'self'); no font CDN */
 @import "maplibre-gl/dist/maplibre-gl.css";
+@import "./vault/ripple-pulse.css"; /* ui-vault svg-ripple-pulse, adapted for map markers */
 @import "./vault/fui-tactical.css"; /* ui-vault: style-fui-tactical tokens (overridden below by the light/dark theme) */
 
 /* ---------- Theme tokens: light is the default, dark via <html data-theme="dark"> ---------- */

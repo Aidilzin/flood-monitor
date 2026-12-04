@@ -10,5 +10,7 @@ Registry items copied verbatim (no runtime dependencies, no external hosts):
 | `telemetry-inline-sparkline` | `inline-sparkline.tsx` |
 | `telemetry-diff-delta-pill` | `diff-delta-pill.tsx` |
 
+| `svg-ripple-pulse` (**adapted**, not verbatim) | `ripple-pulse.css` (HTML rings, 2 rings, no label; used for danger gauges) |
+
 Local patch: `inline-sparkline.tsx` got `!` non-null assertions to satisfy `noUncheckedIndexedAccess`.
 The components set inline `<style>`/style attributes, so CSP keeps `style-src 'unsafe-inline'` (MapLibre needs it anyway).

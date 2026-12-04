@@ -39,7 +39,7 @@ export default function App() {
   const map = useRef<MapHandle>(null);
 
   const load = useCallback(async (bust = false) => {
-    try { setBundle(await fetchSnapshot(bust)); setLoadErr(null); }
+    try { const next = await fetchSnapshot(bust); setBundle((cur) => (cur && cur.meta.generated_at_utc === next.meta.generated_at_utc && !bust ? cur : next)); setLoadErr(null); }
     catch (e) { setLoadErr((e as Error).message); }
   }, []);
 
@@ -95,6 +95,7 @@ export default function App() {
   }
   function pick(id: string) { const f = scoped.find((x) => x.properties.id === id); if (f) open(f); }
 
+  const staleMin = bundle?.meta.jps_last_sync_utc ? (Date.now() - Date.parse(bundle.meta.jps_last_sync_utc)) / 60_000 : 0;
   const sheetOpen = sel !== null || reporting;
   const edge = { left: "max(12px, env(safe-area-inset-left))", right: "max(12px, env(safe-area-inset-right))" };
   const top = "max(12px, env(safe-area-inset-top))";
@@ -103,7 +104,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <MapView ref={map} bundle={bundle} showStaleFaulty={showBad} showNormal={showNormal} radar={radar} radarOn={radarOn} radarFrame={frame} theme={theme}
-        selectedId={sel?.props.id ?? null} onSelect={setSel} crosshair={reporting} initialRegion={initialRegion} inset={inset} />
+        selectedId={sel?.props.id ?? null} stale={staleMin > 60} onSelect={setSel} crosshair={reporting} initialRegion={initialRegion} inset={inset} />
 
       {/* Top-left: brand + region, then the MET warning chip (only while warnings are active) */}
       <div className="pointer-events-none absolute z-10 flex flex-col gap-2 [&>*]:pointer-events-auto" style={{ top, left: edge.left, width: "min(440px, calc(100% - 5.5rem))" }}>
