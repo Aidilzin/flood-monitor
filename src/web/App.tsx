@@ -1,6 +1,6 @@
 import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { fetchRadar, fetchSnapshot } from "./api";
+import { fetchOutlines, fetchRadar, fetchSnapshot } from "./api";
 import { Banner } from "./components/Banner";
 import { dataAge, Dock, type Attention, type Severity } from "./components/Dock";
 import { Drawer, type Cycle } from "./components/Drawer";
@@ -10,7 +10,7 @@ import { ReportModal } from "./components/ReportModal";
 import { AreaBar, WarningChip } from "./components/TopLeft";
 import { UtilityRail } from "./components/UtilityRail";
 import { t, useLang } from "./i18n";
-import { areaBbox, areaKey, areaLabel, dist2, distKm, inArea, readArea, stateNear, ZONES, type Area, type StationFeature } from "./regions";
+import { areaBbox, areaOutline, areaKey, areaLabel, dist2, distKm, inArea, readArea, stateNear, ZONES, type Area, type Outlines, type StationFeature } from "./regions";
 import { useTheme } from "./theme";
 import type { Bundle, RadarData, Selection } from "./types";
 
@@ -75,6 +75,10 @@ export default function App() {
   // First view: fit the remembered area as soon as the gauges are known.
   const fitted = useRef(false);
   useEffect(() => { if (!fitted.current && stations.length) { fitted.current = true; requestAnimationFrame(() => fitTo(area, false)); } }, [stations, area, fitTo]);
+  // Region edges: the file is only fetched the first time a region (not All) is chosen.
+  const [outlines, setOutlines] = useState<Outlines | null>(null);
+  useEffect(() => { if (area.kind !== "all" && !outlines) fetchOutlines().then(setOutlines).catch(console.error); }, [area, outlines]);
+  const outline = useMemo(() => areaOutline(outlines, area, theme), [outlines, area, theme]);
   function chooseArea(a: Area) { setArea(a); order.current = null; fitTo(a); }
 
   // ---- Radar: fetch once, preload every frame (MapView reports progress), then play from the oldest frame with a hold on the latest.
@@ -177,7 +181,7 @@ export default function App() {
   return (
     <div className="relative h-full w-full overflow-hidden">
       <a href="#alerts" className="skip-link" onClick={(e) => { e.preventDefault(); document.getElementById("alerts")?.focus(); }}>{t(lang, "skip")}</a>
-      <MapView ref={map} bundle={bundle} showStaleFaulty={showBad} showNormal={showNormal} radar={radar} radarOn={radarOn} radarFrame={frame} theme={theme}
+      <MapView ref={map} outline={outline} bundle={bundle} showStaleFaulty={showBad} showNormal={showNormal} radar={radar} radarOn={radarOn} radarFrame={frame} theme={theme}
         selectedId={sel?.props.id ?? null} stale={staleMin > 60} onSelect={setSel} crosshair={reporting} onRadarLoaded={setRadarLoaded} onRadarError={() => { setRadarErr("busy"); setPlaying(false); }} inset={inset} />
 
       {/* Top-left: brand + area picker, then the MET warning chip (only while warnings are active) */}

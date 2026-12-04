@@ -1,3 +1,4 @@
+import { stateLabel } from "../regions";
 import { ChevronLeft, ChevronRight, AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
@@ -128,7 +129,7 @@ function StationPanel({ p, lang, ageLevel }: { p: StationProps; lang: Lang; ageL
     <div>
       <div className="mt-1">
         <h2 tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight outline-none">{p.name}</h2>
-        <p className="mt-0.5 text-sm text-[var(--fui-ink-muted)]">{[p.district, p.state].filter(Boolean).join(", ")}</p>
+        <p className="mt-0.5 text-sm text-[var(--fui-ink-muted)]">{[p.district, p.state ? stateLabel(p.state.toUpperCase(), lang) : null].filter(Boolean).join(", ")}</p>
       </div>
       <StatusBand p={p} lang={lang} old={ageLevel !== "fresh"} />
       <div className="mt-3 flex flex-wrap gap-2"><Chip s={HEALTH[health]!} label={t(lang, HEALTH[health]!.key)} /><Chip s={STATUS[p.status]!} label={t(lang, STATUS[p.status]!.key)} /></div>

@@ -56,9 +56,11 @@ export function readArea(raw: string | null): Area {
 
 /** West, south, east, north. Whole of Malaysia, used before data arrives and for "All". */
 export const MALAYSIA_BBOX: [number, number, number, number] = [99.6, 0.85, 119.3, 7.4];
+const inMalaysia = (c: number[]) => c[0]! > 94 && c[0]! < 124 && c[1]! > -2 && c[1]! < 11;
 export function areaBbox(stations: StationFeature[], a: Area): [number, number, number, number] {
   if (a.kind === "all") return MALAYSIA_BBOX;
-  const pts = stations.filter((f) => inArea(f, a)).map((f) => f.geometry.coordinates);
+  // Some JPS gauges come with 0,0 coordinates: ignore anything outside Malaysia or the box would stretch to the Gulf of Guinea ("Central" zoomed to Central Asia).
+  const pts = stations.filter((f) => inArea(f, a)).map((f) => f.geometry.coordinates).filter(inMalaysia);
   if (!pts.length) return MALAYSIA_BBOX;
   const xs = pts.map((p) => p[0]), ys = pts.map((p) => p[1]);
   return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
@@ -77,7 +79,21 @@ export function distKm(aLng: number, aLat: number, bLng: number, bLat: number): 
 /** The state of the gauge nearest to a point: used to pick the user's area after "locate". */
 export function stateNear(stations: StationFeature[], lng: number, lat: number): string | null {
   let best: StationFeature | null = null, bd = Infinity;
-  for (const f of stations) { const d = dist2(f.geometry.coordinates[0], f.geometry.coordinates[1], lng, lat); if (d < bd) { bd = d; best = f; } }
+  for (const f of stations) { if (!inMalaysia(f.geometry.coordinates)) continue; const d = dist2(f.geometry.coordinates[0], f.geometry.coordinates[1], lng, lat); if (d < bd) { bd = d; best = f; } }
   const st = best?.properties.state?.toUpperCase();
   return st && zoneOf(st) ? st : null;
+}
+
+/** One colour per zone for the region outline; the dark set is lighter so it stays visible on the dark basemap. */
+export const ZONE_COLOR: Record<ZoneId, { light: string; dark: string }> = {
+  north: { light: "#7c3aed", dark: "#a78bfa" }, central: { light: "#0891b2", dark: "#22d3ee" }, south: { light: "#db2777", dark: "#f472b6" },
+  east: { light: "#2563eb", dark: "#60a5fa" }, sabah: { light: "#0d9488", dark: "#2dd4bf" }, sarawak: { light: "#92400e", dark: "#fb923c" },
+};
+export type Outlines = { zones: Record<string, number[][][]>; states: Record<string, number[][][]> };
+/** Edge lines and colour for an area (a state takes its zone's colour); null for all of Malaysia or before the file has loaded. */
+export function areaOutline(o: Outlines | null, a: Area, theme: "light" | "dark"): { lines: number[][][]; color: string } | null {
+  if (!o || a.kind === "all") return null;
+  const zone = a.kind === "zone" ? a.id : zoneOf(a.state);
+  const lines = a.kind === "zone" ? o.zones[a.id] : o.states[a.state];
+  return zone && lines ? { lines, color: ZONE_COLOR[zone][theme] } : null;
 }

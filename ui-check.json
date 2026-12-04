@@ -108,6 +108,9 @@
     }
   ],
   "waive": [
+    { "rule": "marquee", "why": "requested: the MET warning tape; it pauses on hover, focus and when open, and stops under prefers-reduced-motion" },
+    { "rule": "cut-text", "why": "the tape clips its own scrolling text inside .tape-view by design; the full text is in the button's aria-label and the card" },
+    { "rule": "busy-ground", "why": "tape text sits on the glass chip; the measured variation comes from the map blur behind it" },
     {
       "rule": "off-grid",
       "why": "design-taste measures centred text inside equal grid cells (severity pills) as a misaligned edge; the cells themselves are aligned"

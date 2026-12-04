@@ -17,3 +17,5 @@ export const fetchHistory = (id: string) =>
   json<{ points: { t: string; v: number }[] }>(`/api/stations/${encodeURIComponent(id)}/history`);
 export const postReport = (form: FormData) =>
   json<{ id: string; trust_tier: string; summary: string }>("/api/reports", { method: "POST", body: form });
+
+export const fetchOutlines = () => json<import("./regions").Outlines>("/geo/outlines.json");

@@ -154,3 +154,15 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .skip-link:focus { transform: none; }
 .safe-bottom { padding-bottom: max(1rem, env(safe-area-inset-bottom)); }
 .inset-edge { --edge: max(12px, env(safe-area-inset-left)); }
+
+/* Rolling warning tape: two copies of the text slide left by half the track, so the loop is seamless. Pauses on hover, focus and while the details are open. */
+.tape-view { overflow: hidden; white-space: nowrap; text-align: left; mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); -webkit-mask-image: linear-gradient(90deg, transparent, #000 5%, #000 95%, transparent); }
+.tape-track { display: inline-flex; width: max-content; animation: tape var(--dur, 20s) linear infinite; }
+.tape-track > span { padding-right: 2.5em; }
+.tape:hover .tape-track, .tape:focus-visible .tape-track, .tape[data-open="true"] .tape-track { animation-play-state: paused; }
+@keyframes tape { from { transform: translateX(0); } to { transform: translateX(-50%); } }
+@media (prefers-reduced-motion: reduce) {
+  .tape-track { animation: none; }
+  .tape-track > span:nth-child(2) { display: none; }
+  .tape-view { text-overflow: ellipsis; }
+}

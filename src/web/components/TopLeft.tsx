@@ -27,11 +27,13 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
       const s = scroller.current; if (s) setFade({ l: s.scrollLeft > 2, r: s.scrollLeft + s.clientWidth < s.scrollWidth - 2 });
     };
     place();
-    refs.current[active]?.scrollIntoView({ block: "nearest", inline: "nearest" });
+    // Scroll only the chip row (scrollIntoView also moved ancestors and left the active chip hidden); "All" is the first chip, so it rests at 0.
+    const sc = scroller.current, ab = refs.current[active];
+    if (sc && ab) sc.scrollTo({ left: active === "all" ? 0 : Math.max(0, ab.offsetLeft - (sc.clientWidth - ab.offsetWidth) / 2), behavior: "auto" });
     const ro = new ResizeObserver(place);
     Object.values(refs.current).forEach((b) => b && ro.observe(b));
     if (scroller.current) ro.observe(scroller.current);
-    void document.fonts?.ready.then(place);
+    void document.fonts?.ready.then(() => { place(); if (active === "all") scroller.current?.scrollTo({ left: 0 }); });
     const s = scroller.current; s?.addEventListener("scroll", place, { passive: true });
     return () => { ro.disconnect(); s?.removeEventListener("scroll", place); };
   }, [active, lang, area]);
@@ -88,7 +90,17 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
-/** Weather-warning chip (violet: never a gauge severity). The card lays the MET text out as a list of states, the user's area first. */
+/** One line for the rolling tape: heading, affected states and how long it lasts. */
+function warningLine(w: WarningItem, p: ReturnType<typeof parseMetText>, lang: Lang): string {
+  const heading = sentenceCase((lang === "bm" ? w.headingBm : w.headingEn) ?? w.title ?? "");
+  const states = p?.areas.map((a) => a.state).join(", ");
+  const end = w.validTo ? Date.parse(w.validTo) : NaN;
+  const left = Math.round((end - Date.now()) / 60_000);
+  const when = Number.isNaN(end) ? "" : left <= 0 ? t(lang, "ended") : `${t(lang, "until")} ${fmtMyt(w.validTo)} MYT`;
+  return [heading, states, when].filter(Boolean).join(" · ");
+}
+
+/** Weather-warning tape (violet: never a gauge severity). The card lays the MET text out as a list of states, the user's area first. */
 export function WarningChip({ warnings, lang, area, areaStates }: { warnings: WarningItem[]; lang: Lang; area: Area; areaStates: Set<string> | null }) {
   const [open, setOpen] = useState(false);
   const n = warnings.length;
@@ -96,13 +108,15 @@ export function WarningChip({ warnings, lang, area, areaStates }: { warnings: Wa
   const parsed = warnings.map((w) => parseMetText(lang === "bm" ? w.textBm : w.textEn));
   const hits = areaStates ? parsed.some((p) => p?.areas.some((a) => areaStates.has(metStateKey(a.state)))) : false;
   const label = `${n} ${t(lang, n === 1 ? "metWarning" : "metWarnings")}${hits && area.kind !== "all" ? ` · ${areaLabel(area, lang)}` : ""}`;
+  const tape = warnings.map((w, i) => warningLine(w, parsed[i] ?? null, lang)).join("   •   ") + "   •   ";
   return (
     <div className="fade flex flex-col items-start gap-2">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="warn-panel" aria-label={label}
-        className="glass r-pill flex min-h-11 max-w-full items-center gap-2 px-3.5 text-[13px] font-semibold" style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
+      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="warn-panel" aria-label={`${label}: ${tape}`} data-open={open}
+        className="tape glass r-pill flex min-h-11 w-[min(26rem,calc(100vw-5.5rem))] items-center gap-2 pl-3.5 pr-2.5 text-[13px] font-semibold" style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
         <CloudLightning size={16} aria-hidden className="shrink-0" style={{ color: "var(--wx)" }} />
-        <span className="num min-w-0 truncate max-[419px]:hidden">{label}</span>
-        <span className="num hidden shrink-0 max-[419px]:inline" aria-hidden>{n} MET</span>
+        <span className="tape-view min-w-0 flex-1" aria-hidden>
+          <span className="tape-track" style={{ ["--dur" as string]: `${Math.max(14, Math.round(tape.length * 0.2))}s` }}><span>{tape}</span><span>{tape}</span></span>
+        </span>
         <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (

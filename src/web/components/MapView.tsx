@@ -72,6 +72,8 @@ interface Props {
   onRadarError: (message: string) => void;
   /** px of the map bottom covered by the report bar; the crosshair centres in what is left. */
   inset: number;
+  /** Outer edge of the chosen zone or state: line strings (lng/lat) and a colour per region; null for all of Malaysia. */
+  outline: { lines: number[][][]; color: string } | null;
 }
 
 interface RadarState { n: number; shown: number; loaded: Set<number>; added: Set<number>; errors: number; stopped: boolean; timer: ReturnType<typeof setTimeout> | null; off: (() => void) | null }
@@ -86,7 +88,7 @@ const STATUS_LAYERS = [
   { id: "st-danger", status: "DANGER", color: "#dc2626", opacity: 1, base: 11.5, halo: 2 },
 ] as const;
 
-export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, stale, onSelect, crosshair, onRadarLoaded, onRadarError, inset }: Props) {
+export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, theme, selectedId, stale, onSelect, crosshair, onRadarLoaded, onRadarError, inset, outline }: Props) {
   const [loading, setLoading] = useState(false);
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -104,8 +106,8 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
   insetRef.current = inset;
   const onSelectRef = useRef(onSelect);
   onSelectRef.current = onSelect;
-  const latest = useRef({ bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale });
-  latest.current = { bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale };
+  const latest = useRef({ outline, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale });
+  latest.current = { outline, bundle, showStaleFaulty, showNormal, radar, radarOn, radarFrame, selectedId, theme, stale };
 
   useImperativeHandle(ref, () => ({
     fitArea(bbox, padding, animate = true) {
@@ -169,6 +171,14 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
       el.innerHTML = '<span class="uv-ripple"></span>';
       rippleMk.current.set(id, new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map));
     }
+  }
+
+  function syncOutline() {
+    const map = mapRef.current; if (!map || !ready.current) return;
+    const o = latest.current.outline;
+    (map.getSource("area-outline") as maplibregl.GeoJSONSource | undefined)?.setData(o
+      ? { type: "FeatureCollection", features: [{ type: "Feature", properties: { color: o.color }, geometry: { type: "MultiLineString", coordinates: o.lines } }] }
+      : { type: "FeatureCollection", features: [] });
   }
 
   function syncVisibility() {
@@ -260,6 +270,10 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     if (theme === "dark") calmDarkRoads(map);
     map.addSource("stations", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     const live = ["==", ["get", "health"], "LIVE"] as never;
+    // Chosen-region edge sits under the gauges: a halo-coloured casing keeps the coloured line readable on any basemap.
+    map.addSource("area-outline", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
+    map.addLayer({ id: "area-outline-casing", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pal.halo, "line-width": 6, "line-opacity": 0.85, "line-blur": 1 } });
+    map.addLayer({ id: "area-outline", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 3 } });
     map.addLayer({ id: "st-inactive", type: "circle", source: "stations", filter: ["!=", ["get", "health"], "LIVE"],
       paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 12, 6], "circle-color": "#94a3b8", "circle-opacity": 0.6, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
     // Strict z-order, bottom to top: normal < alert < warning < danger (the animated ripple is a DOM marker) < selection ring < report clusters (DOM markers).
@@ -302,7 +316,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
     map.on("style.load", () => {
       addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true;
       radarSt.current.off?.(); if (radarSt.current.timer) clearTimeout(radarSt.current.timer); radarSt.current = freshRadar(); // the old style took the radar layers with it
-      syncData(); syncVisibility(); applyStale(); syncRadar();
+      syncData(); syncVisibility(); applyStale(); syncRadar(); syncOutline();
       map.setFilter("st-selected", ["==", ["get", "id"], latest.current.selectedId ?? ""]);
     });
     map.on("dataloading", () => setLoading(true));
@@ -329,6 +343,7 @@ export function MapView({ ref, bundle, showStaleFaulty, showNormal, radar, radar
   useEffect(syncData, [bundle]);
   useEffect(syncVisibility, [showStaleFaulty, showNormal]);
   useEffect(applyStale, [stale]);
+  useEffect(syncOutline, [outline]);
   useEffect(syncRadar, [radar, radarOn, radarFrame]);
   // Selection changes only move the ring and toggle cluster pins; no marker rebuild.
   useEffect(() => {

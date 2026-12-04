@@ -158,6 +158,8 @@ const dict = {
   sosTitle: { en: "In danger? Call 999", bm: "Dalam bahaya? Hubungi 999" },
   sosBody: { en: "Move to higher ground and follow NADMA, JPS and MetMalaysia instructions.", bm: "Pergi ke tempat yang lebih tinggi dan ikut arahan NADMA, JPS dan MetMalaysia." },
   // warnings chip
+  until: { en: "until", bm: "sehingga" },
+  weatherBy: { en: "Weather data by RainViewer", bm: "Data cuaca oleh RainViewer" },
   metWarning: { en: "MET Warning", bm: "Amaran MET" },
   metWarnings: { en: "MET Warnings", bm: "Amaran MET" },
   // info chip
