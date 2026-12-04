@@ -9,4 +9,5 @@ node_modules
 # Agent skills and tooling state (installed per machine)
 .agents/
 .claude/
+.audit-artifacts/
 skills-lock.json

@@ -48,9 +48,9 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
   const urgent = sel.kind === "station" && (sel.props.status === "DANGER" || sel.props.status === "WARNING");
   return (
     <aside ref={box} role="dialog" aria-label={t(lang, sel.kind === "station" ? "gaugeDetails" : "clusterDetails")}
-      className="sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(68%,calc(100dvh-17.5rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
+      className="drawer-sheet sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(68%,calc(100dvh-9rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
       style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--fui-surface)" }}>
-      <div className="md:hidden touch-none py-2" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="grab" /></div>
+      <div className="drawer-grab md:hidden touch-none py-2" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="grab" /></div>
       <div className="flex items-center justify-between gap-1">
         {cycle && cycle.total > 1 ? (
           <div className="-ml-2 flex min-w-0 items-center" role="group" aria-label={cycle.label}>
@@ -63,7 +63,7 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
       </div>
       {sel.kind === "station" ? <StationPanel p={sel.props} lang={lang} ageLevel={ageLevel} /> : <ClusterPanel p={sel.props} lang={lang} />}
       {/* The safe action stays on screen however far the sheet is scrolled. */}
-      <div className="sticky bottom-0 -mx-5 mt-4 border-t border-[var(--fui-border)] px-5 pt-3" style={{ background: "var(--fui-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", display: urgent ? undefined : "none" }}>
+      <div className="drawer-emergency sticky bottom-0 -mx-5 mt-4 border-t border-[var(--fui-border)] px-5 pt-3" style={{ background: "var(--fui-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", display: urgent ? undefined : "none" }}>
         {urgent && <Emergency lang={lang} className="w-full" />}
       </div>
       {!urgent && <div style={{ height: "max(1.25rem, env(safe-area-inset-bottom))" }} />}

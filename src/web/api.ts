@@ -10,7 +10,14 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
   return (await r.json()) as T;
 }
 
-export const fetchSnapshot = (bust?: boolean) => json<Bundle>(bust ? `/api/snapshot?v=${Date.now()}` : "/api/snapshot");
+let inflightSnapshot: Promise<Bundle> | null = null;
+export const fetchSnapshot = (bust?: boolean) => {
+  if (bust) return json<Bundle>(`/api/snapshot?v=${Date.now()}`);
+  if (!inflightSnapshot) {
+    inflightSnapshot = json<Bundle>("/api/snapshot").finally(() => { inflightSnapshot = null; });
+  }
+  return inflightSnapshot;
+};
 export const fetchRadar = () => json<RadarData>("/api/radar");
 export const fetchConfig = () => json<{ turnstileSiteKey: string }>("/api/config");
 export const fetchHistory = (id: string) =>

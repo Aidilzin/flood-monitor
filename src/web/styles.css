@@ -97,7 +97,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 :root[data-theme="dark"] .btn-primary:hover { filter: brightness(.92); }
 .btn-primary:disabled { background: var(--fui-elevated); color: var(--fui-ink-muted); box-shadow: none; cursor: not-allowed; filter: none; }
 .rail-btn { width: 44px; height: 44px; padding: 0; }
-.rail-sep { height: 1px; margin: 2px 8px; background: var(--fui-border); }
+.rail-sep { height: 1px; margin: 0 8px; background: var(--fui-border); }
 
 .chip { display: inline-flex; align-items: center; gap: 4px; padding: 2px 9px; border-radius: 9999px; border: 1px solid color-mix(in srgb, currentColor 35%, transparent); background: color-mix(in srgb, currentColor 9%, transparent); font-size: 12px; font-weight: 600; }
 
@@ -135,7 +135,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 @media (prefers-reduced-motion: reduce) { .live-dot::after { animation: none; } }
 .grab { width: 36px; height: 4px; border-radius: 9999px; background: var(--fui-border-strong); margin: 0 auto 8px; }
 
-.field { display: block; width: 100%; border-radius: 8px; border: 1px solid var(--fui-border-strong); background: var(--fui-elevated); padding: 8px 10px; font-size: 14px; color: var(--fui-ink); }
+.field { display: block; width: 100%; border-radius: 8px; border: 1px solid var(--fui-border-strong); background: var(--fui-elevated); padding: 8px 10px; font-size: 16px; color: var(--fui-ink); }
 .depth-opt { display: flex; min-height: 64px; cursor: pointer; flex-direction: column; justify-content: center; border-radius: 12px; border: 1.5px solid var(--fui-border-strong); background: var(--fui-elevated); padding: 8px 10px; font-size: 14px; transition: border-color .18s ease, background-color .18s ease; }
 .depth-opt[data-on="true"] { border-color: var(--fui-signal-active); background: color-mix(in srgb, var(--fui-signal-active) 14%, transparent); }
 
@@ -165,4 +165,53 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
   .tape-track { animation: none; }
   .tape-track > span:nth-child(2) { display: none; }
   .tape-view { text-overflow: ellipsis; }
+}
+
+/* Short mobile landscape (e.g., 667x375): dock sheets to the side and compact the bottom HUD so the map and utility rail stay clear. */
+@media (max-height: 480px) {
+  .landscape-hide { display: none !important; }
+  .drawer-sheet {
+    left: auto !important;
+    right: 4.75rem !important;
+    top: 0.75rem !important;
+    bottom: 0.75rem !important;
+    width: min(22rem, 52vw) !important;
+    max-height: calc(100dvh - 1.5rem) !important;
+    padding-top: 1rem !important;
+  }
+  .drawer-sheet .drawer-grab { display: none !important; }
+  .drawer-sheet .drawer-emergency { position: static !important; }
+  .report-sheet {
+    left: auto !important;
+    right: 4.75rem !important;
+    top: 0.75rem !important;
+    bottom: 0.75rem !important;
+    width: min(21rem, 48vw) !important;
+    max-height: calc(100dvh - 1.5rem) !important;
+    overflow-y: auto;
+  }
+  .warn-panel { max-height: calc(100dvh - 8.5rem) !important; }
+  .hud-bottom {
+    flex-direction: row !important;
+    align-items: flex-end !important;
+    justify-content: space-between !important;
+  }
+  .hud-bottom > .dock-wrap {
+    width: auto !important;
+    max-width: calc(100% - 14.5rem);
+    flex: 0 1 auto !important;
+  }
+  .hud-bottom .dock-stale, .hud-bottom .dock-age { display: none !important; }
+  .hud-bottom .dock-sev-grid {
+    display: flex !important;
+    width: auto !important;
+    flex-wrap: wrap;
+    order: 1 !important;
+  }
+  .hud-bottom .dock-actions { order: 2 !important; }
+  .hud-bottom .dock-cta-row {
+    margin-left: auto;
+    justify-content: flex-end !important;
+    flex: none;
+  }
 }

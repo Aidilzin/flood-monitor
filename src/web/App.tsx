@@ -135,8 +135,8 @@ export default function App() {
   }, [scoped, userPos]);
 
   function open(f: StationFeature) {
-    // On a phone the details sheet covers the lower half of the map: centre the gauge in what is left above it.
-    map.current?.flyToPoint(f.geometry.coordinates[0], f.geometry.coordinates[1], 12, innerWidth < 768 ? Math.round(innerHeight * 0.52) : undefined);
+    // On a portrait phone the details sheet covers the lower half of the map: centre the gauge in what is left above it.
+    map.current?.flyToPoint(f.geometry.coordinates[0], f.geometry.coordinates[1], 12, innerWidth < 768 && innerHeight > 480 ? Math.round(innerHeight * 0.52) : undefined);
     setSel({ kind: "station", props: f.properties });
   }
   /** The gauges of one severity in the area, nearest first from the user (or the map centre when the list is first built). Kept stable while stepping. */
@@ -185,7 +185,7 @@ export default function App() {
         selectedId={sel?.props.id ?? null} stale={staleMin > 60} onSelect={setSel} crosshair={reporting} onRadarLoaded={setRadarLoaded} onRadarError={() => { setRadarErr("busy"); setPlaying(false); }} inset={inset} />
 
       {/* Top-left: brand + area picker, then the MET warning chip (only while warnings are active) */}
-      <div ref={topRef} className="pointer-events-none absolute z-10 flex flex-col items-start gap-2 [&>*]:pointer-events-auto" style={{ top, left: edge.left, maxWidth: "min(820px, calc(100% - 5.5rem))" }}>
+      <div ref={topRef} className="pointer-events-none absolute z-10 flex flex-col items-start gap-2 [&>*]:pointer-events-auto" style={{ top, left: edge.left, maxWidth: "min(820px, calc(100% - 5.75rem))" }}>
         <AreaBar lang={lang} area={area} onArea={chooseArea} stateCounts={stateCounts} onNearMe={() => void nearMe()} />
         <WarningChip warnings={bundle?.warnings ?? []} lang={lang} area={area} areaStates={areaStates} />
         {loadErr && <Banner lang={lang} message={t(lang, "refreshError")} onRetry={() => void load(true)} />}
@@ -199,14 +199,14 @@ export default function App() {
       </div>
 
       {/* Bottom: status dock (left) and primary action (right). Mobile stacks them; sheets take over the bottom edge. */}
-      <div ref={bottomRef} className={`pointer-events-none absolute z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between [&>*]:pointer-events-auto ${sheetOpen ? "max-md:hidden" : ""}`} style={{ left: edge.left, right: edge.right, bottom }}>
-        {!reporting && <div className="md:w-auto md:max-w-[46rem] md:flex-1">
+      <div ref={bottomRef} className={`hud-bottom pointer-events-none absolute z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between [&>*]:pointer-events-auto ${sheetOpen ? "max-md:hidden" : ""}`} style={{ left: edge.left, right: edge.right, bottom }}>
+        {!reporting && <div className="dock-wrap md:w-auto md:max-w-[46rem] md:flex-1">
           <Dock bundle={bundle} lang={lang} error={loadErr} radarOn={radarOn} onRadar={setRadarVisible} radar={radar} radarLoaded={radarLoaded}
             regionLabel={areaLabel(area, lang)} counts={counts} national={national} attention={attention} onPick={pick}
             frame={frame} playing={playing} onFrame={setFrame} onPlaying={setPlaying} showBad={showBad} onShowBad={setShowBad} showNormal={showNormal} onShowNormal={setShowNormal} onJump={jump} />
         </div>}
         {!sheetOpen && (
-          <div className="flex items-center justify-between gap-2 md:ml-auto md:justify-end">
+          <div className="dock-cta-row flex items-center justify-between gap-2 md:ml-auto md:justify-end">
             <InfoChip lang={lang} />
             <button type="button" onClick={() => setReporting(true)} className="btn btn-primary r-pill !min-h-[52px] gap-2 px-5 text-[15px]"><Plus size={20} aria-hidden />{t(lang, "report")}</button>
           </div>

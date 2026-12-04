@@ -48,7 +48,7 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
           <span className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ background: "var(--cta-bg)", color: "var(--cta-ink)" }} aria-hidden><Waves size={16} /></span>
           <span className="flex flex-col leading-tight">
             <span className="text-sm font-bold tracking-wide">{t(lang, "brand")}</span>
-            <span className="text-xs font-medium text-[var(--fui-ink-muted)] max-sm:sr-only">{t(lang, "tagline")}</span>
+            <span className="landscape-hide text-xs font-medium text-[var(--fui-ink-muted)] max-sm:sr-only">{t(lang, "tagline")}</span>
           </span>
         </h1>
         <div ref={scroller} className="seg-scroll min-w-0" style={{ WebkitMaskImage: mask, maskImage: mask }}>
@@ -103,6 +103,7 @@ function warningLine(w: WarningItem, p: ReturnType<typeof parseMetText>, lang: L
 /** Weather-warning tape (violet: never a gauge severity). The card lays the MET text out as a list of states, the user's area first. */
 export function WarningChip({ warnings, lang, area, areaStates }: { warnings: WarningItem[]; lang: Lang; area: Area; areaStates: Set<string> | null }) {
   const [open, setOpen] = useState(false);
+  useDismiss(open, () => setOpen(false), "warning");
   const n = warnings.length;
   if (!n) return null;
   const parsed = warnings.map((w) => parseMetText(lang === "bm" ? w.textBm : w.textEn));
@@ -111,16 +112,17 @@ export function WarningChip({ warnings, lang, area, areaStates }: { warnings: Wa
   const tape = warnings.map((w, i) => warningLine(w, parsed[i] ?? null, lang)).join("   •   ") + "   •   ";
   return (
     <div className="fade flex flex-col items-start gap-2">
-      <button type="button" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="warn-panel" aria-label={`${label}: ${tape}`} data-open={open}
-        className="tape glass r-pill flex min-h-11 w-[min(26rem,calc(100vw-5.5rem))] items-center gap-2 pl-3.5 pr-2.5 text-[13px] font-semibold" style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
+      <button type="button" data-popover="warning" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="warn-panel" data-open={open}
+        className="tape glass r-pill flex min-h-11 w-[min(26rem,calc(100vw-5.75rem))] items-center gap-2 pl-3.5 pr-2.5 text-[13px] font-semibold" style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
         <CloudLightning size={16} aria-hidden className="shrink-0" style={{ color: "var(--wx)" }} />
-        <span className="tape-view min-w-0 flex-1" aria-hidden>
-          <span className="tape-track" style={{ ["--dur" as string]: `${Math.max(14, Math.round(tape.length * 0.2))}s` }}><span>{tape}</span><span>{tape}</span></span>
+        <span className="sr-only">{label}: </span>
+        <span className="tape-view min-w-0 flex-1">
+          <span className="tape-track" style={{ ["--dur" as string]: `${Math.max(14, Math.round(tape.length * 0.2))}s` }}><span>{tape}</span><span aria-hidden="true">{tape}</span></span>
         </span>
         <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div id="warn-panel" className="sheet r-sheet glass relative max-h-[60vh] w-[min(26rem,calc(100vw-2rem))] overflow-y-auto border-l-4 p-4 text-sm leading-relaxed" style={{ borderLeftColor: "var(--wx)", background: "var(--glass-bg-solid)" }}>
+        <div id="warn-panel" data-popover="warning" className="warn-panel sheet r-sheet glass relative z-30 max-h-[min(50dvh,calc(100dvh-16rem))] w-[min(26rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain border-l-4 p-4 text-sm leading-relaxed" style={{ borderLeftColor: "var(--wx)", background: "var(--glass-bg-solid)" }}>
           <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeWarning")}><X size={16} aria-hidden /></button>
           {warnings.map((w, i) => <WarningBody key={w.id} w={w} p={parsed[i] ?? null} lang={lang} areaStates={areaStates} />)}
           <Emergency lang={lang} className="mt-3 w-full" />

@@ -61,8 +61,8 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
   useDialog(bar, onClose);
 
   // Tell the map how much of its bottom edge the step-1 bar covers, so the crosshair sits in the visible part.
-  // Only the mobile bottom bar covers the map; on desktop the panel sits beside it.
-  useEffect(() => { const mobile = matchMedia("(max-width: 767px)").matches; onInset(step === 1 && mobile && bar.current ? bar.current.offsetHeight + 8 : 0); return () => onInset(0); }, [step, gps, err, onInset]);
+  // Only the portrait mobile bottom bar covers the map; on desktop and short landscape the panel sits beside it.
+  useEffect(() => { const mobilePortrait = matchMedia("(max-width: 767px) and (min-height: 481px)").matches; onInset(step === 1 && mobilePortrait && bar.current ? bar.current.offsetHeight + 8 : 0); return () => onInset(0); }, [step, gps, err, onInset]);
 
   useEffect(() => {
     if (step !== 2) return;
@@ -104,7 +104,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     finally { setBusy(false); }
   }
 
-  const shell = "sheet glass r-sheet absolute inset-x-3 bottom-3 z-30 flex flex-col md:inset-x-auto md:right-[4.75rem] md:w-[24rem]";
+  const shell = "report-sheet sheet glass r-sheet overscroll-contain absolute inset-x-3 bottom-3 z-30 flex flex-col md:inset-x-auto md:right-[4.75rem] md:w-[24rem]";
 
   if (step === 1) {
     return (

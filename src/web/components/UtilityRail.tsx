@@ -12,9 +12,11 @@ export function UtilityRail({ map, lang, onLang, theme, onTheme, onError, onLoca
     try { const p = await map.current?.locate(); if (p) onLocated(p); } catch (e) { onError((e as Error).message); } finally { setBusy(false); }
   };
   return (
-    <div className="glass r-dock flex flex-col items-center p-0.5" role="toolbar" aria-label={t(lang, "mapControls")} aria-orientation="vertical">
-      <button type="button" onClick={onLang} className="btn rail-btn num flex-col !gap-0 text-xs leading-tight" aria-label={lang === "en" ? "Tukar bahasa kepada Bahasa Malaysia" : "Switch language to English"} title={t(lang, "langTitle")}>
-        <span className={`rounded px-1 ${lang === "en" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>EN</span><span className={`rounded px-1 ${lang === "bm" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>BM</span>
+    <div className="utility-rail glass r-dock flex flex-col items-center gap-2 p-1" role="toolbar" aria-label={t(lang, "mapControls")} aria-orientation="vertical">
+      <button type="button" onClick={onLang} className="btn rail-btn num flex-col !gap-0 text-xs leading-tight" title={t(lang, "langTitle")}>
+        <span className={`rounded px-1 ${lang === "en" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>EN</span>{" "}
+        <span className={`rounded px-1 ${lang === "bm" ? "bg-[var(--seg-active)] font-bold text-[var(--seg-active-ink)]" : "font-normal text-[var(--fui-ink-muted)]"}`}>BM</span>
+        <span className="sr-only"> — {lang === "en" ? "Tukar bahasa kepada Bahasa Malaysia" : "Switch language to English"}</span>
       </button>
       <button type="button" onClick={onTheme} className="btn rail-btn" aria-label={t(lang, theme === "light" ? "switchToDark" : "switchToLight")} title={t(lang, theme === "light" ? "toDark" : "toLight")}>{theme === "light" ? <Moon size={18} aria-hidden /> : <Sun size={18} aria-hidden />}</button>
       <div className="rail-sep w-8" />

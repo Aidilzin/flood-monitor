@@ -54,13 +54,23 @@ export function Dock(p: Props) {
   const natTotal = p.national.DANGER + p.national.WARNING + p.national.ALERT;
   const regTotal = p.counts.DANGER + p.counts.WARNING + p.counts.ALERT;
   const ageStr = ageText(age.min, p.lang);
+  const toggleRadar = () => {
+    const next = !p.radarOn;
+    if (next && (window.innerWidth < 768 || window.innerHeight <= 480)) setFilters(false);
+    p.onRadar(next);
+  };
+  const toggleFilters = () => {
+    const next = !filters;
+    if (next && p.radarOn && (window.innerWidth < 768 || window.innerHeight <= 480)) p.onRadar(false);
+    setFilters(next);
+  };
   return (
     <div className="relative flex w-full flex-col gap-1">
       {age.level === "stale" && (
-        <p role="status" className="glass r-dock flex items-start gap-2 px-3 py-2 text-[13px] font-medium leading-snug"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />{t(p.lang, "staleBanner").replace("{age}", ageStr.replace(/\s*(ago|lalu)$/, ""))}</p>
+        <p role="status" className="dock-stale glass r-dock flex items-start gap-2 px-3 py-2 text-[13px] font-medium leading-snug"><Clock size={16} className="mt-0.5 shrink-0" aria-hidden />{t(p.lang, "staleBanner").replace("{age}", ageStr.replace(/\s*(ago|lalu)$/, ""))}</p>
       )}
       {filters && (
-        <div data-popover="filters" className="sheet glass r-sheet absolute bottom-full left-0 mb-2 max-h-[calc(100dvh-24rem)] w-[min(22rem,calc(100vw-6.5rem))] overflow-y-auto p-4 md:max-h-[60vh]" role="group" aria-label={t(p.lang, "filters")}>
+        <div data-popover="filters" className="sheet glass r-sheet absolute bottom-full left-0 z-30 mb-2 max-h-[min(56dvh,calc(100dvh-16rem))] w-[min(22rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain p-4 md:max-h-[60dvh]" role="group" aria-label={t(p.lang, "filters")}>
           <div className="flex items-center justify-between"><h2 className="text-sm font-semibold">{t(p.lang, "filters")}</h2>
             <button type="button" className="btn -mr-2 !px-0" onClick={() => setFilters(false)} aria-label={t(p.lang, "closeFilters")}><X size={16} aria-hidden /></button></div>
           <Switch checked={p.showNormal} onChange={p.onShowNormal} label={t(p.lang, "showNormal")} />
@@ -94,34 +104,34 @@ export function Dock(p: Props) {
           ) : <p className="mt-1 text-sm text-[var(--fui-ink-muted)]">{t(p.lang, "noneNow")}{regTotal === 0 && natTotal > 0 ? ` (${natTotal} ${t(p.lang, "elsewhere")})` : ""}.</p>}
         </div>
       )}
-      <section aria-label={t(p.lang, "alertsIn")} id="alerts" tabIndex={-1} className="glass r-dock flex flex-col p-1 outline-none">
-        <div className="flex flex-wrap items-center gap-x-0.5">
+      <section aria-label={t(p.lang, "alertsIn")} id="alerts" tabIndex={-1} className="glass r-dock flex flex-col p-1.5 outline-none">
+        <div className="flex flex-wrap items-center gap-2">
           {c && (
-            <div className="order-1 grid w-full grid-cols-3 md:order-2 md:flex md:w-auto" role="group" aria-label={`${t(p.lang, "alertsIn")} ${p.regionLabel}`}>
+            <div className="dock-sev-grid order-1 grid w-full grid-cols-3 gap-2 md:order-2 md:flex md:w-auto" role="group" aria-label={`${t(p.lang, "alertsIn")} ${p.regionLabel}`}>
               {SEV.map((s) => {
                 const n = p.counts[s.k], label = t(p.lang, s.key);
                 return (
-                  <button key={s.k} type="button" className="sev justify-center" disabled={n === 0} onClick={() => p.onJump(s.k)}
-                    aria-label={`${n} ${label} · ${p.regionLabel}${p.national[s.k] !== n ? `, ${p.national[s.k]} ${t(p.lang, "nationwide")}` : ""}${n ? `: ${t(p.lang, "jumpNearest")}` : ""}`}>
-                    <span className="sev-dot" data-k={s.k} style={{ ["--dot" as string]: s.dot }} aria-hidden /><span className="num" style={{ color: s.text }}>{n}</span><span>{label}</span>
+                  <button key={s.k} type="button" className="sev justify-center" disabled={n === 0} onClick={() => p.onJump(s.k)}>
+                    <span className="sev-dot" data-k={s.k} style={{ ["--dot" as string]: s.dot }} aria-hidden /><span className="num" style={{ color: s.text }}>{n}</span>{" "}<span>{label}</span>
+                    <span className="sr-only"> · {p.regionLabel}{p.national[s.k] !== n ? `, ${p.national[s.k]} ${t(p.lang, "nationwide")}` : ""}{n ? `: ${t(p.lang, "jumpNearest")}` : ""}</span>
                   </button>
                 );
               })}
             </div>
           )}
           {m ? (
-            <div role="status" aria-live="polite" className="num order-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 pl-2 pr-1 md:order-1 md:flex-none" style={{ ["--live" as string]: age.level === "fresh" ? "var(--st-normal)" : "var(--fui-ink-faint)" }}>
+            <div role="status" aria-live="polite" className="dock-age num order-2 flex min-h-11 min-w-0 flex-1 items-center gap-2 pl-2 pr-1 md:order-1 md:flex-none" style={{ ["--live" as string]: age.level === "fresh" ? "var(--st-normal)" : "var(--fui-ink-faint)" }}>
               {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <Clock size={14} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />}
               <span className="flex flex-col leading-tight">
                 <span className="text-[13px] font-semibold">{t(p.lang, "dataAsOf")} {fmtMyt(m.jps_last_sync_utc)} MYT</span>
                 {age.level !== "stale" && <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{t(p.lang, "updated")} {ageStr}</span>}
               </span>
             </div>
-          ) : <span className="lbl order-2 px-2 md:order-1">{p.error ? t(p.lang, "offline") : t(p.lang, "loading")}</span>}
+          ) : <span className="dock-age lbl order-2 px-2 md:order-1">{p.error ? t(p.lang, "offline") : t(p.lang, "loading")}</span>}
           <span className="order-2 mx-0.5 hidden h-5 w-px bg-[var(--fui-border-strong)] md:order-3 md:block" aria-hidden />
-          <div className="order-3 flex md:order-4">
-            <button type="button" className="btn" aria-pressed={p.radarOn} onClick={() => p.onRadar(!p.radarOn)}><CloudRain size={16} aria-hidden />{t(p.lang, "radarShort")}</button>
-            <button type="button" data-popover="filters" className="btn" aria-pressed={filters} aria-expanded={filters} onClick={() => setFilters(!filters)}><SlidersHorizontal size={16} aria-hidden />{t(p.lang, "filters")}</button>
+          <div className="dock-actions order-3 flex gap-2 md:order-4">
+            <button type="button" className="btn" aria-pressed={p.radarOn} onClick={toggleRadar}><CloudRain size={16} aria-hidden />{t(p.lang, "radarShort")}</button>
+            <button type="button" data-popover="filters" className="btn" aria-pressed={filters} aria-expanded={filters} onClick={toggleFilters}><SlidersHorizontal size={16} aria-hidden />{t(p.lang, "filters")}</button>
           </div>
         </div>
         {p.radarOn && p.radar && <RadarBar lang={p.lang} radar={p.radar} frame={p.frame} playing={p.playing} loaded={p.radarLoaded} onFrame={p.onFrame} onPlaying={p.onPlaying} />}
