@@ -1,0 +1,95 @@
+{
+  "url": "http://localhost:4173/",
+  "build": "export PATH=$HOME/.nvm/versions/node/v22.23.5/bin:$PATH && npm run build",
+  "serve": "export PATH=$HOME/.nvm/versions/node/v22.23.5/bin:$PATH && npx vite preview --port 4173 --strictPort",
+  "ready": "[aria-label^='Alerts in']",
+  "viewports": [
+    [
+      1440,
+      900
+    ],
+    [
+      390,
+      844
+    ],
+    [
+      375,
+      667
+    ]
+  ],
+  "themes": {
+    "storage": "theme",
+    "values": [
+      "light",
+      "dark"
+    ]
+  },
+  "page_kind": "software",
+  "states": [
+    {
+      "name": "drawer",
+      "steps": [
+        {
+          "click": "role=button[name=/Danger in/]"
+        },
+        {
+          "wait": 1500
+        }
+      ]
+    },
+    {
+      "name": "filters",
+      "steps": [
+        {
+          "click": "role=button[name=\"Filters\"]"
+        }
+      ]
+    },
+    {
+      "name": "radar",
+      "steps": [
+        {
+          "click": "role=button[name=\"Radar\"]"
+        },
+        {
+          "wait": 2500
+        }
+      ]
+    },
+    {
+      "name": "info",
+      "steps": [
+        {
+          "click": "role=button[name=\"Info\"]"
+        }
+      ]
+    },
+    {
+      "name": "warning",
+      "steps": [
+        {
+          "click": "role=button[name=/MET/]"
+        }
+      ]
+    },
+    {
+      "name": "report",
+      "steps": [
+        {
+          "click": "role=button[name=\"Report Flood\"]"
+        }
+      ]
+    }
+  ],
+  "waive": [],
+  "overlays": [
+    "[role=dialog]",
+    "[role=menu]",
+    "[aria-modal=true]",
+    "dialog",
+    "[popover]",
+    "[aria-label=Filters]",
+    "#credits",
+    "#warn-panel"
+  ]
+}
