@@ -32,6 +32,9 @@ const payloadSchema = z.array(z.unknown());
 /** Only rain/thunderstorm/flood warnings can corroborate a flood report. */
 export const RELEVANT_TITLE = /thunderstorm|rain|flood|ribut petir|hujan|banjir/i;
 
+/** Strong winds & rough seas advisories (displayed for situational awareness, never corroborate land floods). */
+export const WIND_TITLE = /strong wind|rough sea|angin kencang|laut bergelora/i;
+
 function fnv1a(s: string): string {
   let h = 0x811c9dc5;
   for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193) >>> 0; }
@@ -47,7 +50,7 @@ export function parseWarnings(json: unknown): WarningRecord[] {
     const w = r.data;
     const title = w.warning_issue.title_en ?? null;
     const from = naiveMytToUtcIso(w.valid_from);
-    out.push({
+    const rec: WarningRecord = {
       id: fnv1a(`${w.warning_issue.issued ?? ""}|${title ?? ""}|${w.valid_from ?? ""}`),
       title_en: title,
       heading_en: w.heading_en ?? null, heading_bm: w.heading_bm ?? null,
@@ -56,13 +59,27 @@ export function parseWarnings(json: unknown): WarningRecord[] {
       valid_from_utc: from,
       valid_to_utc: naiveMytToUtcIso(w.valid_to),
       issued_at_utc: naiveMytToUtcIso(w.warning_issue.issued),
-    });
+    };
+    rec.category = warningCategory(rec);
+    out.push(rec);
   }
   return out;
 }
 
 export function isRelevant(w: WarningRecord): boolean {
   return RELEVANT_TITLE.test(w.title_en ?? "") || RELEVANT_TITLE.test(w.heading_en ?? "");
+}
+
+export function isWindWarning(w: WarningRecord): boolean {
+  return WIND_TITLE.test(w.title_en ?? "") || WIND_TITLE.test(w.heading_en ?? "");
+}
+
+export function isDisplayableWarning(w: WarningRecord): boolean {
+  return isRelevant(w) || isWindWarning(w);
+}
+
+export function warningCategory(w: WarningRecord): "rain" | "wind" {
+  return isWindWarning(w) && !isRelevant(w) ? "wind" : "rain";
 }
 
 export function isActive(w: WarningRecord, nowMs: number): boolean {

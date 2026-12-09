@@ -1,10 +1,10 @@
-import { Check, ChevronDown, CloudLightning, LocateFixed, Waves, X } from "lucide-react";
-import { useLayoutEffect, useRef, useState } from "react";
+import { Check, ChevronDown, CloudLightning, LocateFixed, MapPin, Search, Waves, Wind, X } from "lucide-react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
 import { metStateKey, parseMetText } from "../metText";
-import { areaLabel, stateLabel, ZONE_IDS, ZONE_LABEL, ZONES, type Area, type ZoneId } from "../regions";
-import type { WarningItem } from "../types";
+import { areaLabel, stateLabel, ZONE_IDS, ZONE_LABEL, ZONES, zoneOf, type Area, type StationFeature, type ZoneId } from "../regions";
+import type { EonetEventItem, Feature, RainfallStationProps, WarningItem } from "../types";
 import { useDismiss } from "../useDialog";
 import type { Severity } from "./Dock";
 import { Emergency } from "./Emergency";
@@ -12,22 +12,58 @@ import { Emergency } from "./Emergency";
 type Counts = Record<Severity, number>;
 const DOTS: [Severity, string][] = [["DANGER", "var(--dot-danger)"], ["WARNING", "var(--dot-warning)"], ["ALERT", "var(--dot-alert)"]];
 
-/** Brand + area picker: zone chips for quick switching (scrolls sideways on phones), and a "States" chip that opens the full state list. */
-export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: Lang; area: Area; onArea: (a: Area) => void; stateCounts: Record<string, Counts>; onNearMe: () => void }) {
+export type SearchResult =
+  | { kind: "state"; state: string; label: string }
+  | { kind: "zone"; zone: ZoneId; label: string }
+  | { kind: "station"; feature: StationFeature }
+  | { kind: "rainfall"; feature: Feature<RainfallStationProps> }
+  | { kind: "eonet"; event: EonetEventItem };
+
+/** Brand + instant Search + area picker (zones & full state dropdown). */
+export function AreaBar({
+  lang,
+  area,
+  onArea,
+  stateCounts,
+  onNearMe,
+  stations,
+  rainfallStations,
+  eonetEvents,
+  onPickStation,
+  onPickRainfall,
+  onPickEonet,
+}: {
+  lang: Lang;
+  area: Area;
+  onArea: (a: Area) => void;
+  stateCounts: Record<string, Counts>;
+  onNearMe: () => void;
+  stations: StationFeature[];
+  rainfallStations: Feature<RainfallStationProps>[];
+  eonetEvents: EonetEventItem[];
+  onPickStation: (f: StationFeature) => void;
+  onPickRainfall: (f: Feature<RainfallStationProps>) => void;
+  onPickEonet: (ev: EonetEventItem) => void;
+}) {
   const [open, setOpen] = useState(false);
+  const [searchOpen, setSearchOpen] = useState(false);
+  const [query, setQuery] = useState("");
   useDismiss(open, () => setOpen(false), "states");
+  useDismiss(searchOpen, () => setSearchOpen(false), "search");
+
   const active = area.kind === "all" ? "all" : area.kind === "zone" ? area.id : "states";
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scroller = useRef<HTMLDivElement>(null);
+  const searchInput = useRef<HTMLInputElement>(null);
   const [thumb, setThumb] = useState({ x: 0, w: 0 });
   const [fade, setFade] = useState({ l: false, r: false });
+
   useLayoutEffect(() => {
     const place = () => {
       const b = refs.current[active]; if (b) setThumb({ x: b.offsetLeft, w: b.offsetWidth });
       const s = scroller.current; if (s) setFade({ l: s.scrollLeft > 2, r: s.scrollLeft + s.clientWidth < s.scrollWidth - 2 });
     };
     place();
-    // Scroll only the chip row (scrollIntoView also moved ancestors and left the active chip hidden); "All" is the first chip, so it rests at 0.
     const sc = scroller.current, ab = refs.current[active];
     if (sc && ab) sc.scrollTo({ left: active === "all" ? 0 : Math.max(0, ab.offsetLeft - (sc.clientWidth - ab.offsetWidth) / 2), behavior: "auto" });
     const ro = new ResizeObserver(place);
@@ -37,43 +73,266 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
     const s = scroller.current; s?.addEventListener("scroll", place, { passive: true });
     return () => { ro.disconnect(); s?.removeEventListener("scroll", place); };
   }, [active, lang, area]);
+
+  const results = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (q.length < 2) return null;
+    const matchedZones: SearchResult[] = ZONE_IDS
+      .filter((z) => ZONE_LABEL[z][lang].toLowerCase().includes(q) || ZONE_LABEL[z].en.toLowerCase().includes(q))
+      .map((z) => ({ kind: "zone", zone: z, label: ZONE_LABEL[z][lang] }));
+    const allStates = ZONE_IDS.flatMap((z) => [...ZONES[z]]);
+    const matchedStates: SearchResult[] = allStates
+      .filter((s) => s.toLowerCase().includes(q) || stateLabel(s, lang).toLowerCase().includes(q))
+      .slice(0, 4)
+      .map((s) => ({ kind: "state", state: s, label: stateLabel(s, lang) }));
+    const matchedStations: SearchResult[] = stations
+      .filter((f) => {
+        const p = f.properties;
+        return p.name.toLowerCase().includes(q) || (p.district ?? "").toLowerCase().includes(q) || p.state.toLowerCase().includes(q);
+      })
+      .slice(0, 6)
+      .map((feature) => ({ kind: "station", feature }));
+    const matchedRain: SearchResult[] = rainfallStations
+      .filter((f) => {
+        const p = f.properties;
+        return p.name.toLowerCase().includes(q) || (p.district ?? "").toLowerCase().includes(q);
+      })
+      .slice(0, 4)
+      .map((feature) => ({ kind: "rainfall", feature }));
+    const matchedEonet: SearchResult[] = eonetEvents
+      .filter((e) => e.title.toLowerCase().includes(q))
+      .slice(0, 3)
+      .map((event) => ({ kind: "eonet", event }));
+    return {
+      areas: [...matchedZones, ...matchedStates].slice(0, 5),
+      stations: matchedStations,
+      rainfall: matchedRain,
+      eonet: matchedEonet,
+      total: matchedZones.length + matchedStates.length + matchedStations.length + matchedRain.length + matchedEonet.length,
+    };
+  }, [query, lang, stations, rainfallStations, eonetEvents]);
+
+  function selectResult(r: SearchResult) {
+    setSearchOpen(false);
+    setQuery("");
+    if (r.kind === "zone") onArea({ kind: "zone", id: r.zone });
+    else if (r.kind === "state") onArea({ kind: "state", state: r.state });
+    else if (r.kind === "station") onPickStation(r.feature);
+    else if (r.kind === "rainfall") onPickRainfall(r.feature);
+    else if (r.kind === "eonet") onPickEonet(r.event);
+  }
+
   const chip = (key: string, label: string, onClick: () => void, extra?: Partial<React.ButtonHTMLAttributes<HTMLButtonElement>>) => (
     <button key={key} ref={(el) => { refs.current[key] = el; }} type="button" aria-pressed={active === key} onClick={onClick} className="seg-btn" {...extra}>{label}</button>
   );
   const mask = `linear-gradient(90deg, ${fade.l ? "transparent 0, #000 16px" : "#000 0"}, ${fade.r ? "#000 calc(100% - 16px), transparent 100%" : "#000 100%"})`;
+
   return (
     <div className="relative max-w-full">
-      <div className="glass r-dock flex w-fit max-w-full items-center gap-1.5 p-1.5">
-        <h1 className="flex shrink-0 items-center gap-2 pl-1 pr-1">
-          <span className="flex h-7 w-7 items-center justify-center rounded-lg" style={{ background: "var(--cta-bg)", color: "var(--cta-ink)" }} aria-hidden><Waves size={16} /></span>
-          <span className="flex flex-col leading-tight">
-            <span className="text-sm font-bold tracking-wide">{t(lang, "brand")}</span>
-            <span className="landscape-hide text-xs font-medium text-[var(--fui-ink-muted)] max-sm:sr-only">{t(lang, "tagline")}</span>
-          </span>
+      <div className="glass r-dock flex w-fit max-w-full items-center gap-1 p-1 md:gap-1.5 md:p-1.5">
+        <h1 className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
+          <span className="flex h-6 w-6 items-center justify-center rounded-md md:h-7 md:w-7 md:rounded-lg" style={{ background: "var(--cta-bg)", color: "var(--cta-ink)" }} aria-hidden><Waves size={14} className="md:h-4 md:w-4" /></span>
+          <span className="text-[13px] font-bold tracking-wide md:text-sm">{t(lang, "brand")}</span>
         </h1>
-        <div ref={scroller} className="seg-scroll min-w-0" style={{ WebkitMaskImage: mask, maskImage: mask }}>
+
+        <span className="h-4 w-px shrink-0 bg-[var(--fui-border-strong)]" aria-hidden />
+
+        {/* Mobile compact Region / State dropdown button (avoids cramped horizontal scroll strip) */}
+        <button
+          type="button"
+          data-popover="states"
+          aria-expanded={open}
+          aria-label={t(lang, "region")}
+          onClick={() => { setOpen(!open); setSearchOpen(false); }}
+          className="inline-flex h-8 min-w-0 max-w-[10.5rem] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2.5 text-xs font-semibold text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-border)] md:hidden"
+        >
+          <MapPin size={13} className="shrink-0 text-[var(--fui-signal-active)]" aria-hidden />
+          <span className="truncate">{areaLabel(area, lang)}</span>
+          <ChevronDown size={13} className={`shrink-0 text-[var(--fui-ink-muted)] transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
+
+        {/* Instant Search Trigger (mobile) / Input (desktop) */}
+        <div data-popover="search" className="relative flex items-center">
+          <button
+            type="button"
+            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-elevated)] md:hidden"
+            aria-label={t(lang, "searchLabel")}
+            aria-expanded={searchOpen}
+            onClick={() => { setSearchOpen(!searchOpen); setOpen(false); setTimeout(() => searchInput.current?.focus(), 20); }}
+          >
+            <Search size={15} aria-hidden />
+          </button>
+          <div className="hidden h-8 items-center rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2 md:flex">
+            <Search size={13} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
+            <input
+              type="search"
+              value={query}
+              onFocus={() => setSearchOpen(true)}
+              onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
+              placeholder={t(lang, "searchPlaceholder")}
+              aria-label={t(lang, "searchLabel")}
+              className="h-full w-36 bg-transparent px-1.5 text-xs text-[var(--fui-ink)] placeholder:text-[var(--fui-ink-muted)] focus:outline-none lg:w-44"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label={t(lang, "clearSearch")} className="p-0.5 text-[var(--fui-ink-muted)] hover:text-[var(--fui-ink)]">
+                <X size={13} aria-hidden />
+              </button>
+            )}
+          </div>
+        </div>
+
+        {/* Desktop Region / State Segmented Selector */}
+        <div ref={scroller} className="seg-scroll hidden min-w-0 md:block" style={{ WebkitMaskImage: mask, maskImage: mask }}>
           <nav aria-label={t(lang, "region")} className="seg">
             <span className="seg-thumb" style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} aria-hidden />
             {chip("all", t(lang, "areaAll"), () => onArea({ kind: "all" }))}
             {ZONE_IDS.map((z) => chip(z, ZONE_LABEL[z][lang], () => onArea({ kind: "zone", id: z })))}
-            <button ref={(el) => { refs.current.states = el; }} type="button" data-popover="states" aria-pressed={active === "states"} aria-expanded={open} onClick={() => setOpen(!open)} className="seg-btn inline-flex items-center gap-1">
-              {area.kind === "state" ? stateLabel(area.state, lang) : t(lang, "statesBtn")}<ChevronDown size={14} aria-hidden />
+            <button ref={(el) => { refs.current.states = el; }} type="button" data-popover="states" aria-pressed={active === "states"} aria-expanded={open} onClick={() => { setOpen(!open); setSearchOpen(false); }} className="seg-btn inline-flex items-center gap-1">
+              {area.kind === "state" ? stateLabel(area.state, lang) : t(lang, "statesBtn")}<ChevronDown size={13} aria-hidden />
             </button>
           </nav>
         </div>
       </div>
+
+      {/* Search Results Popover (Desktop & Mobile) */}
+      {searchOpen && (
+        <div
+          data-popover="search"
+          role="region"
+          aria-label={t(lang, "searchLabel")}
+          className="sheet glass r-sheet absolute left-0 top-full z-30 mt-2 max-h-[min(28rem,calc(100dvh-9rem))] w-[min(24rem,calc(100vw-5.75rem))] overflow-y-auto p-3"
+          style={{ background: "var(--glass-bg-solid)" }}
+        >
+          <div className="mb-2 flex items-center gap-1 rounded-lg border border-[var(--fui-border-strong)] bg-[var(--fui-elevated)] px-2.5 md:hidden">
+            <Search size={15} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
+            <input
+              ref={searchInput}
+              type="search"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder={t(lang, "searchPlaceholder")}
+              aria-label={t(lang, "searchLabel")}
+              className="h-11 min-w-0 flex-1 bg-transparent text-sm text-[var(--fui-ink)] focus:outline-none"
+            />
+            {query && (
+              <button type="button" onClick={() => setQuery("")} aria-label={t(lang, "clearSearch")} className="btn !min-h-9 !min-w-9 !px-0">
+                <X size={15} aria-hidden />
+              </button>
+            )}
+          </div>
+          {!results ? (
+            <div className="space-y-1">
+              <button type="button" className="btn w-full !justify-start gap-2 text-xs" onClick={() => { setSearchOpen(false); onNearMe(); }}>
+                <LocateFixed size={15} aria-hidden />{t(lang, "nearMe")}
+              </button>
+              <p className="px-3 py-1 text-xs text-[var(--fui-ink-muted)]">{t(lang, "searchPlaceholder")}</p>
+            </div>
+          ) : results.total === 0 ? (
+            <p className="px-2 py-3 text-xs text-[var(--fui-ink-muted)]">{t(lang, "searchEmpty")}</p>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {results.areas.length > 0 && (
+                <div>
+                  <p className="lbl px-2 pb-1">{t(lang, "searchStates")}</p>
+                  {results.areas.map((r, i) => (
+                    <button key={i} type="button" className="btn w-full !justify-start text-left text-xs" onClick={() => selectResult(r)}>
+                      {"label" in r ? r.label : ""}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {results.stations.length > 0 && (
+                <div>
+                  <p className="lbl px-2 pb-1">{t(lang, "searchGauges")}</p>
+                  {results.stations.map((r) => {
+                    if (r.kind !== "station") return null;
+                    const p = r.feature.properties;
+                    return (
+                      <button key={p.id} type="button" className="btn w-full !justify-between gap-2 text-left text-xs" onClick={() => selectResult(r)}>
+                        <span className="min-w-0 truncate font-semibold">{p.name}</span>
+                        <span className="mono shrink-0 text-[11px] text-[var(--fui-ink-muted)]">{p.level != null ? `${p.level.toFixed(2)} m` : p.status}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {results.rainfall.length > 0 && (
+                <div>
+                  <p className="lbl px-2 pb-1">{t(lang, "searchRainfall")}</p>
+                  {results.rainfall.map((r) => {
+                    if (r.kind !== "rainfall") return null;
+                    const p = r.feature.properties;
+                    return (
+                      <button key={p.id} type="button" className="btn w-full !justify-between gap-2 text-left text-xs" onClick={() => selectResult(r)}>
+                        <span className="min-w-0 truncate font-semibold">{p.name}</span>
+                        <span className="mono shrink-0 text-[11px] text-[var(--fui-signal-active)]">{p.rain1h != null ? `${p.rain1h.toFixed(1)} mm/h` : "—"}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+              {results.eonet.length > 0 && (
+                <div>
+                  <p className="lbl px-2 pb-1">{t(lang, "searchEonet")}</p>
+                  {results.eonet.map((r) => {
+                    if (r.kind !== "eonet") return null;
+                    return (
+                      <button key={r.event.id} type="button" className="btn w-full !justify-start text-left text-xs" onClick={() => selectResult(r)}>
+                        <span className="truncate font-semibold">{r.event.title}</span>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Region & States Popover */}
       {open && (
-        <div data-popover="states" role="group" aria-label={t(lang, "chooseState")} className="sheet glass r-sheet absolute left-0 top-full z-30 mt-2 max-h-[min(32rem,calc(100dvh-9rem))] w-[min(22rem,calc(100vw-7rem))] overflow-y-auto p-2" style={{ background: "var(--glass-bg-solid)" }}>
-          <button type="button" className="btn w-full !justify-start gap-2" onClick={() => { setOpen(false); onNearMe(); }}><LocateFixed size={16} aria-hidden />{t(lang, "nearMe")}</button>
-          {ZONE_IDS.map((z: ZoneId) => (
-            <div key={z} className="mt-1">
-              <p className="lbl px-3 pb-0.5 pt-2">{ZONE_LABEL[z][lang]}</p>
-              {(ZONES[z] as readonly string[]).filter((s) => stateCounts[s]).map((s) => {
-                const c = stateCounts[s]!, on = area.kind === "state" && area.state === s;
+        <div data-popover="states" role="group" aria-label={t(lang, "chooseState")} className="sheet glass r-sheet absolute left-0 top-full z-30 mt-2 max-h-[min(32rem,calc(100dvh-9rem))] w-[min(21rem,calc(100vw-4.5rem))] overflow-y-auto p-2.5" style={{ background: "var(--glass-bg-solid)" }}>
+          <button type="button" className="btn !min-h-9 w-full !justify-start gap-2 text-xs" onClick={() => { setOpen(false); onNearMe(); }}><LocateFixed size={15} aria-hidden />{t(lang, "nearMe")}</button>
+
+          {/* Quick Region / Zone Grid */}
+          <div className="mt-2 border-t border-[var(--fui-border)] pt-2">
+            <p className="lbl px-1.5 pb-1.5">{t(lang, "region")}</p>
+            <div className="grid grid-cols-2 gap-1">
+              <button
+                type="button"
+                aria-pressed={area.kind === "all"}
+                onClick={() => { setOpen(false); onArea({ kind: "all" }); }}
+                className={`flex h-8 cursor-pointer items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors ${area.kind === "all" ? "border-transparent bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "border-[var(--fui-border)] bg-[var(--fui-elevated)] text-[var(--fui-ink)] hover:bg-[var(--fui-border)]"}`}
+              >
+                {t(lang, "areaAll")}
+              </button>
+              {ZONE_IDS.map((z) => {
+                const on = area.kind === "zone" && area.id === z;
                 return (
-                  <button key={s} type="button" aria-pressed={on} className="btn w-full !justify-between gap-2" onClick={() => { setOpen(false); onArea({ kind: "state", state: s }); }}>
-                    <span className="flex items-center gap-2">{on ? <Check size={14} aria-hidden /> : <span className="w-3.5" aria-hidden />}{stateLabel(s, lang)}</span>
-                    <span className="num flex items-center gap-2 text-xs" aria-label={DOTS.map(([k]) => `${c[k]} ${t(lang, k === "DANGER" ? "danger" : k === "WARNING" ? "warningSev" : "alert")}`).join(", ")}>
+                  <button
+                    key={z}
+                    type="button"
+                    aria-pressed={on}
+                    onClick={() => { setOpen(false); onArea({ kind: "zone", id: z }); }}
+                    className={`flex h-8 cursor-pointer items-center justify-center rounded-lg border px-2 text-xs font-semibold transition-colors ${on ? "border-transparent bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "border-[var(--fui-border)] bg-[var(--fui-elevated)] text-[var(--fui-ink)] hover:bg-[var(--fui-border)]"}`}
+                  >
+                    {ZONE_LABEL[z][lang]}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+
+          {ZONE_IDS.map((z: ZoneId) => (
+            <div key={z} className="mt-1.5">
+              <p className="lbl px-2 pb-0.5 pt-2">{ZONE_LABEL[z][lang]}</p>
+              {(ZONES[z] as readonly string[]).map((s) => {
+                const c = stateCounts[s] ?? { DANGER: 0, WARNING: 0, ALERT: 0 };
+                const on = area.kind === "state" && area.state === s;
+                return (
+                  <button key={s} type="button" aria-pressed={on} className="btn !min-h-9 w-full !justify-between gap-2 !px-2 text-xs" onClick={() => { setOpen(false); onArea({ kind: "state", state: s }); }}>
+                    <span className="flex items-center gap-2">{on ? <Check size={13} aria-hidden /> : <span className="w-3.5" aria-hidden />}{stateLabel(s, lang)}</span>
+                    <span className="num flex items-center gap-2 text-xs">
                       {DOTS.map(([k, col]) => c[k] > 0 && <span key={k} className="flex items-center gap-1"><span className="sev-dot" data-k={k} style={{ ["--dot" as string]: col }} aria-hidden />{c[k]}</span>)}
                     </span>
                   </button>
@@ -90,41 +349,70 @@ export function AreaBar({ lang, area, onArea, stateCounts, onNearMe }: { lang: L
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
-/** One line for the rolling tape: heading, affected states and how long it lasts. */
-function warningLine(w: WarningItem, p: ReturnType<typeof parseMetText>, lang: Lang): string {
-  const heading = sentenceCase((lang === "bm" ? w.headingBm : w.headingEn) ?? w.title ?? "");
-  const states = p?.areas.map((a) => a.state).join(", ");
-  const end = w.validTo ? Date.parse(w.validTo) : NaN;
-  const left = Math.round((end - Date.now()) / 60_000);
-  const when = Number.isNaN(end) ? "" : left <= 0 ? t(lang, "ended") : `${t(lang, "until")} ${fmtMyt(w.validTo)} MYT`;
-  return [heading, states, when].filter(Boolean).join(" · ");
-}
-
-/** Weather-warning tape (violet: never a gauge severity). The card lays the MET text out as a list of states, the user's area first. */
-export function WarningChip({ warnings, lang, area, areaStates }: { warnings: WarningItem[]; lang: Lang; area: Area; areaStates: Set<string> | null }) {
+/** Accessible static MET warning summary bar (replaces auto-scrolling marquee) with clickable states. */
+export function WarningChip({
+  warnings,
+  lang,
+  area,
+  areaStates,
+  onSelectState,
+}: {
+  warnings: WarningItem[];
+  lang: Lang;
+  area: Area;
+  areaStates: Set<string> | null;
+  onSelectState: (state: string) => void;
+}) {
   const [open, setOpen] = useState(false);
   useDismiss(open, () => setOpen(false), "warning");
   const n = warnings.length;
   if (!n) return null;
+
   const parsed = warnings.map((w) => parseMetText(lang === "bm" ? w.textBm : w.textEn));
+  const rainCount = warnings.filter((w) => w.category !== "wind").length;
+  const windCount = warnings.filter((w) => w.category === "wind").length;
   const hits = areaStates ? parsed.some((p) => p?.areas.some((a) => areaStates.has(metStateKey(a.state)))) : false;
-  const label = `${n} ${t(lang, n === 1 ? "metWarning" : "metWarnings")}${hits && area.kind !== "all" ? ` · ${areaLabel(area, lang)}` : ""}`;
-  const tape = warnings.map((w, i) => warningLine(w, parsed[i] ?? null, lang)).join("   •   ") + "   •   ";
+  const tone = rainCount > 0 ? "var(--wx)" : "var(--wx-wind)";
+  const summaryParts = [
+    `${n} ${t(lang, n === 1 ? "metWarning" : "metWarnings")}`,
+    rainCount > 0 && windCount > 0 ? `${t(lang, "rainWarningTag")} & ${t(lang, "windWarningTag")}` : windCount > 0 ? t(lang, "windWarningTag") : t(lang, "rainWarningTag"),
+    hits && area.kind !== "all" ? areaLabel(area, lang) : null,
+  ].filter(Boolean);
+
   return (
     <div className="fade flex flex-col items-start gap-2">
-      <button type="button" data-popover="warning" onClick={() => setOpen(!open)} aria-expanded={open} aria-controls="warn-panel" data-open={open}
-        className="tape glass r-pill flex min-h-11 w-[min(26rem,calc(100vw-5.75rem))] items-center gap-2 pl-3.5 pr-2.5 text-[13px] font-semibold" style={{ borderColor: "color-mix(in srgb, var(--wx) 45%, transparent)" }}>
-        <CloudLightning size={16} aria-hidden className="shrink-0" style={{ color: "var(--wx)" }} />
-        <span className="sr-only">{label}: </span>
-        <span className="tape-view min-w-0 flex-1">
-          <span className="tape-track" style={{ ["--dur" as string]: `${Math.max(14, Math.round(tape.length * 0.2))}s` }}><span>{tape}</span><span aria-hidden="true">{tape}</span></span>
-        </span>
-        <ChevronDown size={16} aria-hidden className={`shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
+      <button
+        type="button"
+        data-popover="warning"
+        onClick={() => setOpen(!open)}
+        aria-expanded={open}
+        aria-controls="warn-panel"
+        className="glass r-dock flex min-h-11 max-w-[min(28rem,calc(100vw-5.75rem))] items-center gap-2 px-3 text-left text-xs font-semibold"
+        style={{ borderColor: `color-mix(in srgb, ${tone} 42%, transparent)` }}
+      >
+        {rainCount > 0 ? <CloudLightning size={15} aria-hidden className="shrink-0" style={{ color: tone }} /> : <Wind size={15} aria-hidden className="shrink-0" style={{ color: tone }} />}
+        <span className="truncate">{summaryParts.join(" · ")}</span>
+        <ChevronDown size={15} aria-hidden className={`ml-auto shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
-        <div id="warn-panel" data-popover="warning" className="warn-panel sheet r-sheet glass relative z-30 max-h-[min(50dvh,calc(100dvh-16rem))] w-[min(26rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain border-l-4 p-4 text-sm leading-relaxed" style={{ borderLeftColor: "var(--wx)", background: "var(--glass-bg-solid)" }}>
+        <div
+          id="warn-panel"
+          data-popover="warning"
+          className="warn-panel sheet r-sheet glass relative z-30 max-h-[min(56dvh,calc(100dvh-13rem))] w-[min(26rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed"
+          style={{ background: "var(--glass-bg-solid)" }}
+        >
           <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeWarning")}><X size={16} aria-hidden /></button>
-          {warnings.map((w, i) => <WarningBody key={w.id} w={w} p={parsed[i] ?? null} lang={lang} areaStates={areaStates} />)}
+          <p className="mb-2 pr-8 text-xs text-[var(--fui-ink-muted)]">{t(lang, "tapStateToZoom")}</p>
+          {warnings.map((w, i) => (
+            <WarningBody
+              key={w.id}
+              w={w}
+              p={parsed[i] ?? null}
+              lang={lang}
+              areaStates={areaStates}
+              onPickState={(st) => { setOpen(false); onSelectState(st); }}
+            />
+          ))}
           <Emergency lang={lang} className="mt-3 w-full" />
         </div>
       )}
@@ -132,9 +420,23 @@ export function WarningChip({ warnings, lang, area, areaStates }: { warnings: Wa
   );
 }
 
-function WarningBody({ w, p, lang, areaStates }: { w: WarningItem; p: ReturnType<typeof parseMetText>; lang: Lang; areaStates: Set<string> | null }) {
+function WarningBody({
+  w,
+  p,
+  lang,
+  areaStates,
+  onPickState,
+}: {
+  w: WarningItem;
+  p: ReturnType<typeof parseMetText>;
+  lang: Lang;
+  areaStates: Set<string> | null;
+  onPickState: (state: string) => void;
+}) {
   const [more, setMore] = useState(false);
   const heading = sentenceCase((lang === "bm" ? w.headingBm : w.headingEn) ?? w.title ?? "");
+  const isWind = w.category === "wind";
+  const tone = isWind ? "var(--wx-wind)" : "var(--wx)";
   const end = w.validTo ? Date.parse(w.validTo) : NaN;
   const left = Math.round((end - Date.now()) / 60_000);
   const day = (iso: string | null) => (iso ? new Date(Date.parse(iso) + 8 * 3600_000).toISOString().slice(0, 10) : "");
@@ -144,29 +446,45 @@ function WarningBody({ w, p, lang, areaStates }: { w: WarningItem; p: ReturnType
   const instruction = lang === "bm" ? w.instructionBm : w.instructionEn;
   const mine = p && areaStates ? p.areas.filter((a) => areaStates.has(metStateKey(a.state))) : [];
   const others = p ? p.areas.filter((a) => !mine.includes(a)) : [];
-  const row = (a: { state: string; districts: string[] }) => (
-    <li key={a.state} className="py-1.5"><span className="font-semibold">{a.state}</span>{a.districts.length > 0 && <span className="block text-[13px] text-[var(--fui-ink-muted)]">{a.districts.join(", ")}</span>}</li>
-  );
+
+  const row = (a: { state: string; districts: string[] }) => {
+    const key = metStateKey(a.state);
+    const clickable = Boolean(zoneOf(key));
+    return (
+      <li key={a.state} className="py-1.5">
+        {clickable ? (
+          <button type="button" onClick={() => onPickState(key)} className="text-left font-semibold underline-offset-2 hover:text-[var(--fui-signal-active)] hover:underline">
+            {a.state}
+          </button>
+        ) : (
+          <span className="font-semibold">{a.state}</span>
+        )}
+        {a.districts.length > 0 && <span className="block text-[13px] text-[var(--fui-ink-muted)]">{a.districts.join(", ")}</span>}
+      </li>
+    );
+  };
+
   return (
-    <article className="pr-8 [&+article]:mt-4 [&+article]:border-t [&+article]:border-[var(--fui-border)] [&+article]:pt-4">
-      <h2 className="text-base font-semibold leading-snug">{heading}</h2>
-      <p className="num mt-1.5 flex flex-wrap gap-x-2 gap-y-1 text-[13px]">
-        <span className="r-pill px-2 py-0.5 font-semibold" style={{ background: "color-mix(in srgb, var(--wx) 14%, transparent)", color: "var(--wx)" }}>{span}{remain ? ` · ${remain}` : ""}</span>
-        {w.issued && <span className="text-[var(--fui-ink-muted)]">{t(lang, "issued")} {fmtMyt(w.issued)}</span>}
+    <article className="pr-2 [&+article]:mt-4 [&+article]:border-t [&+article]:border-[var(--fui-border)] [&+article]:pt-4">
+      <p className="text-xs font-semibold" style={{ color: tone }}>
+        {isWind ? t(lang, "windWarningTag") : t(lang, "rainWarningTag")}
+        {w.issued ? ` · ${t(lang, "issued")} ${fmtMyt(w.issued)} MYT` : ""}
       </p>
+      <h2 className="mt-0.5 text-base font-semibold leading-snug">{heading}</h2>
+      <p className="num mt-1 text-xs font-medium" style={{ color: tone }}>{span}{remain ? ` · ${remain}` : ""}</p>
       {p ? (
         <>
-          <p className="mt-2 text-[var(--fui-ink-muted)]">{p.intro.replace(/\s*(over the states of|di negeri)$/i, "")}.</p>
+          <p className="mt-2 text-xs text-[var(--fui-ink-muted)]">{p.intro.replace(/\s*(over the states of|di negeri)$/i, "")}.</p>
           {mine.length > 0 && <><h3 className="lbl mt-3">{t(lang, "inYourArea")}</h3><ul className="divide-y divide-[var(--fui-border)]">{mine.map(row)}</ul></>}
           <h3 className="lbl mt-3">{mine.length ? `${t(lang, "otherStates")} (${others.length})` : `${t(lang, "affected")} (${others.length})`}</h3>
           {mine.length > 0 && !more
-            ? <button type="button" className="btn mt-1 text-sm" onClick={() => setMore(true)}>{t(lang, "showMore")} {others.length}</button>
+            ? <button type="button" className="btn mt-1 text-xs" onClick={() => setMore(true)}>{t(lang, "showMore")} {others.length}</button>
             : <ul className="divide-y divide-[var(--fui-border)]">{others.map(row)}</ul>}
         </>
       ) : (
-        <p className="mt-2 whitespace-pre-line">{((lang === "bm" ? w.textBm : w.textEn) ?? "").replace(/\s+•\s+/g, "\n")}</p>
+        <p className="mt-2 whitespace-pre-line text-xs">{((lang === "bm" ? w.textBm : w.textEn) ?? "").replace(/\s+•\s+/g, "\n")}</p>
       )}
-      {instruction && <p className="mt-3 font-semibold">{t(lang, "instruction")}: <span className="font-normal">{instruction}</span></p>}
+      {instruction && <p className="mt-3 text-xs font-semibold">{t(lang, "instruction")}: <span className="font-normal">{instruction}</span></p>}
     </article>
   );
 }

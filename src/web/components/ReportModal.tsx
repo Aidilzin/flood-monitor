@@ -122,7 +122,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
   }
 
   return (
-    <section ref={bar} role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[60%] md:top-3 md:bottom-3 md:max-h-none`} style={{ background: "var(--glass-bg-solid)" }}>
+    <section ref={bar} role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[82dvh] md:top-3 md:bottom-3 md:max-h-none`} style={{ background: "var(--glass-bg-solid)" }}>
       <div className="flex items-center justify-between px-4 pt-3">
         <button type="button" onClick={() => setStep(1)} className="btn !px-2 text-xs"><ArrowLeft size={16} aria-hidden />{t(lang, "changeLocation")}</button>
         <button type="button" onClick={onClose} aria-label={t(lang, "close")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>

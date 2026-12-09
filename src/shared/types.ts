@@ -28,6 +28,8 @@ export interface StationRecord {
   ingested_at_utc: string;
 }
 
+export type WarningCategory = "rain" | "wind";
+
 export interface WarningRecord {
   id: string;
   title_en: string | null;
@@ -40,6 +42,136 @@ export interface WarningRecord {
   valid_from_utc: string | null;
   valid_to_utc: string | null;
   issued_at_utc: string | null;
+  category?: WarningCategory;
+}
+
+export interface RainfallStationRecord {
+  station_id: string;
+  name: string;
+  district: string | null;
+  state: string;
+  lat: number;
+  lng: number;
+  rainfall_1h: number | null;
+  rainfall_status: string | null;
+  last_updated_utc: string | null;
+}
+
+export type EonetCategory = "floods" | "severeStorms";
+
+export interface EonetSource {
+  id: string;
+  url: string;
+}
+
+export interface EonetEventRecord {
+  id: string;
+  title: string;
+  category: EonetCategory;
+  category_title: string | null;
+  lat: number;
+  lng: number;
+  event_date_utc: string | null;
+  magnitude_value: number | null;
+  magnitude_unit: string | null;
+  sources: EonetSource[];
+  link: string | null;
+}
+
+export interface RainfallBaselineDaily {
+  date: string; // YYYY-MM-DD UTC
+  mm: number;
+}
+
+export interface RainfallBaselineResult {
+  lat: number;
+  lng: number;
+  gridLat: number;
+  gridLng: number;
+  unit: "mm";
+  totalMm: number;
+  daysCount: number;
+  startDate: string | null;
+  endDate: string | null;
+  daily: RainfallBaselineDaily[];
+  source: "NASA POWER";
+  cachedAtUtc: string;
+}
+
+export interface WindPoint {
+  id: string;
+  name: string;
+  state: string;
+  lat: number;
+  lng: number;
+  windSpeedKmh: number;
+  windGustsKmh: number;
+  windDirDeg: number;
+  tempC: number | null;
+  rainMm: number | null;
+  weatherCode: number | null;
+}
+
+export interface WindGridResult {
+  source: "Open-Meteo";
+  updatedUtc: string;
+  points: WindPoint[];
+}
+
+export interface MetDailyForecast {
+  date: string;
+  locationName: string;
+  morning: string;
+  afternoon: string;
+  night: string;
+  summary: string | null;
+  minTemp: number | null;
+  maxTemp: number | null;
+}
+
+export interface HourlyWeatherPoint {
+  time: string;
+  rainMm: number;
+  rainProb: number | null;
+  windSpeedKmh: number;
+  windGustsKmh: number;
+  windDirDeg: number;
+}
+
+export interface FloodDischargeDay {
+  date: string;
+  mean: number | null;
+  max: number | null;
+  isPast: boolean;
+}
+
+export type FloodOutlookLevel = "NORMAL" | "ELEVATED" | "HIGH";
+
+export interface LocationForecastResult {
+  lat: number;
+  lng: number;
+  updatedUtc: string;
+  current: {
+    tempC: number | null;
+    rainMm: number | null;
+    windSpeedKmh: number | null;
+    windGustsKmh: number | null;
+    windDirDeg: number | null;
+    weatherCode: number | null;
+  } | null;
+  hourly: HourlyWeatherPoint[];
+  metForecast: {
+    locationName: string;
+    days: MetDailyForecast[];
+  } | null;
+  floodOutlook: {
+    level: FloodOutlookLevel;
+    baselineMean: number | null;
+    peakMean: number | null;
+    peakMax: number | null;
+    ratio: number | null;
+    days: FloodDischargeDay[];
+  } | null;
 }
 
 export interface ReportRow {
@@ -86,9 +218,12 @@ export interface SnapshotMeta {
   generated_at_utc: string;
   jps_last_sync_utc: string | null;
   warnings_last_sync_utc: string | null;
+  eonet_last_sync_utc?: string | null;
   counts: {
     live: number; stale: number; faulty: number;
     alert: number; warning: number; danger: number;
     active_clusters: number;
+    rainfall_stations?: number;
+    eonet_events?: number;
   };
 }

@@ -1,23 +1,29 @@
 import type {
-  ClusterRecord, ElevatedStation, ReportRow, SnapshotMeta, StationRecord, WarningRecord,
+  ClusterRecord, ElevatedStation, EonetEventRecord, EonetSource, RainfallStationRecord, ReportRow, SnapshotMeta, StationRecord, WarningRecord,
 } from "../../shared/types";
 import { HISTORY_KEEP_MS, R2_KEYS, REPORT_RETAIN_MS } from "../../shared/constants";
-import { fetchJps, mergeThresholds } from "../adapters/jps";
-import { fetchWarnings, isActive, isRelevant } from "../adapters/met-warnings";
+import { fetchJpsAll, mergeThresholds } from "../adapters/jps";
+import { fetchWarnings, isActive, isDisplayableWarning, isRelevant, warningCategory } from "../adapters/met-warnings";
+import { fetchEonetEvents } from "../adapters/nasa-eonet";
 import { buildClusters, type Place } from "./clustering";
 import { computeRiseRate } from "./rise";
 import {
-  LATEST_CACHE, activeWarningsJson, clustersFeatureCollection, composeLatest, countStations,
-  elevatedStations, putJson, stationsFeatureCollection,
+  LATEST_CACHE, activeEonetJson, activeWarningsJson, clustersFeatureCollection, composeLatest, countStations,
+  elevatedStations, putJson, rainfallStationsFeatureCollection, stationsFeatureCollection,
 } from "./snapshot";
 
-interface StoredMeta { jps_last_sync_utc: string | null; warnings_last_sync_utc: string | null; counts: Omit<SnapshotMeta["counts"], "active_clusters"> }
+interface StoredMeta {
+  jps_last_sync_utc: string | null;
+  warnings_last_sync_utc: string | null;
+  eonet_last_sync_utc?: string | null;
+  counts: Omit<SnapshotMeta["counts"], "active_clusters">;
+}
 export interface Corroboration { generated: string; elevated: ElevatedStation[]; places: [number, number, string, string | null][] }
 
 export interface SyncSummary {
-  ok: boolean; jps: string; warnings: string;
-  stations: number; persisted: number; stationRowsWritten: number; historyRowsWritten: number;
-  warningsStored: number; clusters: number; reportsPurged: number; ms: number; errors: string[];
+  ok: boolean; jps: string; warnings: string; eonet: string;
+  stations: number; rainfallStations: number; persisted: number; stationRowsWritten: number; historyRowsWritten: number;
+  warningsStored: number; eonetEvents: number; clusters: number; reportsPurged: number; ms: number; errors: string[];
 }
 
 const chunk = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -104,7 +110,7 @@ async function syncStations(env: Env, all: StationRecord[], nowMs: number, sum: 
 
 async function syncWarnings(env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary): Promise<void> {
   if (fetched) {
-    const rel = fetched.filter(isRelevant);
+    const rel = fetched.filter(isDisplayableWarning);
     const known = new Set((await env.DB.prepare("SELECT id FROM weather_warnings").all<{ id: string }>()).results.map((r) => r.id));
     const stmts = rel.filter((w) => !known.has(w.id)).map((w) =>
       env.DB.prepare("INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)")
@@ -120,8 +126,71 @@ export async function activeWarningsFromDb(env: Env, nowIso: string): Promise<Wa
   const rows = (await env.DB.prepare(
     "SELECT * FROM weather_warnings WHERE valid_from_utc <= ? AND valid_to_utc >= ? ORDER BY issued_at_utc DESC",
   ).bind(nowIso, nowIso).all<Record<string, string | null>>()).results;
-  return rows.map((r) => ({ ...(r as unknown as WarningRecord), title_en: r.heading_en ?? null }))
-    .filter((w) => isRelevant(w) && isActive(w, Date.parse(nowIso)));
+  return rows.map((r) => {
+    const rec: WarningRecord = { ...(r as unknown as WarningRecord), title_en: r.heading_en ?? null };
+    rec.category = warningCategory(rec);
+    return rec;
+  }).filter((w) => isDisplayableWarning(w) && isActive(w, Date.parse(nowIso)));
+}
+
+/** Fail-open D1 persistence for NASA EONET v3 events (isolated so missing migration or upstream outage never breaks sync). */
+async function syncEonetEvents(env: Env, fetched: EonetEventRecord[], nowIso: string): Promise<void> {
+  const activeIds = new Set(fetched.map((e) => e.id));
+  const stmts: D1PreparedStatement[] = [];
+  for (const e of fetched) {
+    stmts.push(
+      env.DB.prepare(
+        `INSERT INTO eonet_events (id,title,category,category_title,lat,lng,event_date_utc,magnitude_value,magnitude_unit,sources_json,link,is_active,updated_at_utc)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,1,?)
+         ON CONFLICT(id) DO UPDATE SET title=excluded.title,category=excluded.category,category_title=excluded.category_title,
+         lat=excluded.lat,lng=excluded.lng,event_date_utc=excluded.event_date_utc,magnitude_value=excluded.magnitude_value,
+         magnitude_unit=excluded.magnitude_unit,sources_json=excluded.sources_json,link=excluded.link,is_active=1,updated_at_utc=excluded.updated_at_utc`,
+      ).bind(
+        e.id, e.title, e.category, e.category_title, e.lat, e.lng, e.event_date_utc,
+        e.magnitude_value, e.magnitude_unit, JSON.stringify(e.sources), e.link, nowIso,
+      ),
+    );
+  }
+  const existing = (await env.DB.prepare("SELECT id FROM eonet_events WHERE is_active = 1").all<{ id: string }>()).results;
+  for (const row of existing) {
+    if (!activeIds.has(row.id)) {
+      stmts.push(env.DB.prepare("UPDATE eonet_events SET is_active=0, updated_at_utc=? WHERE id=?").bind(nowIso, row.id));
+    }
+  }
+  stmts.push(env.DB.prepare("DELETE FROM eonet_events WHERE is_active=0 AND updated_at_utc < ?").bind(new Date(Date.parse(nowIso) - 14 * 864e5).toISOString()));
+  for (const part of chunk(stmts, 50)) await env.DB.batch(part);
+}
+
+export async function activeEonetFromDb(env: Env): Promise<EonetEventRecord[]> {
+  try {
+    const rows = (await env.DB.prepare(
+      "SELECT id,title,category,category_title,lat,lng,event_date_utc,magnitude_value,magnitude_unit,sources_json,link FROM eonet_events WHERE is_active = 1 ORDER BY event_date_utc DESC",
+    ).all<{
+      id: string; title: string; category: string; category_title: string | null;
+      lat: number; lng: number; event_date_utc: string | null;
+      magnitude_value: number | null; magnitude_unit: string | null; sources_json: string; link: string | null;
+    }>()).results;
+    return rows.map((r) => {
+      let sources: EonetSource[] = [];
+      try { sources = JSON.parse(r.sources_json) as EonetSource[]; } catch { sources = []; }
+      return {
+        id: r.id,
+        title: r.title,
+        category: r.category === "severeStorms" ? "severeStorms" : "floods",
+        category_title: r.category_title,
+        lat: r.lat,
+        lng: r.lng,
+        event_date_utc: r.event_date_utc,
+        magnitude_value: r.magnitude_value,
+        magnitude_unit: r.magnitude_unit,
+        sources,
+        link: r.link,
+      };
+    });
+  } catch {
+    // Fail open if migration 0003 has not been applied yet.
+    return [];
+  }
 }
 
 /** Expire reports (hidden at expires_at, purged with their photo after 7 days) and rewrite only changed clusters. */
@@ -138,7 +207,9 @@ export async function recomputeClusters(
   }
   const reports = (await env.DB.prepare("SELECT * FROM citizen_reports WHERE expires_at_utc > ?").bind(nowIso).all<ReportRow>()).results;
   const places: Place[] = corr.places.map(([lat, lng, state, district]) => ({ lat, lng, state, district }));
-  const clusters = buildClusters(reports, { warnings, elevated: corr.elevated, places }, nowIso);
+  // Only land rain/thunderstorm/flood warnings corroborate citizen flood reports (never marine/wind warnings).
+  const landWarnings = warnings.filter(isRelevant);
+  const clusters = buildClusters(reports, { warnings: landWarnings, elevated: corr.elevated, places }, nowIso);
 
   const existing = (await env.DB.prepare("SELECT * FROM incident_clusters").all<ClusterRecord>()).results;
   const exMap = new Map(existing.map((c) => [c.cluster_id, c]));
@@ -157,25 +228,51 @@ export async function recomputeClusters(
   return { clusters, reports };
 }
 
-/** Assemble latest.json from the pre-serialised station parts and the current clusters/warnings. */
+/** Assemble latest.json from the pre-serialised station parts and the current clusters/warnings/EONET events. */
 export async function publishLatest(
-  env: Env, nowIso: string, meta: StoredMeta, stationsFc: string, warnings: WarningRecord[], clusters: ClusterRecord[], reports: ReportRow[],
+  env: Env,
+  nowIso: string,
+  meta: StoredMeta,
+  stationsFc: string,
+  warnings: WarningRecord[],
+  clusters: ClusterRecord[],
+  reports: ReportRow[],
+  eonetEvents: EonetEventRecord[] = [],
+  rainfallFc = '{"type":"FeatureCollection","features":[]}',
 ): Promise<void> {
-  const full: SnapshotMeta = { generated_at_utc: nowIso, jps_last_sync_utc: meta.jps_last_sync_utc, warnings_last_sync_utc: meta.warnings_last_sync_utc,
-    counts: { ...meta.counts, active_clusters: clusters.length } };
-  await putJson(env.BUCKET, R2_KEYS.latest, composeLatest(full, activeWarningsJson(warnings), stationsFc, clustersFeatureCollection(clusters, reports)), LATEST_CACHE);
+  const full: SnapshotMeta = {
+    generated_at_utc: nowIso,
+    jps_last_sync_utc: meta.jps_last_sync_utc,
+    warnings_last_sync_utc: meta.warnings_last_sync_utc,
+    eonet_last_sync_utc: meta.eonet_last_sync_utc ?? null,
+    counts: {
+      ...meta.counts,
+      active_clusters: clusters.length,
+      eonet_events: eonetEvents.length,
+    },
+  };
+  await putJson(
+    env.BUCKET,
+    R2_KEYS.latest,
+    composeLatest(full, activeWarningsJson(warnings), stationsFc, clustersFeatureCollection(clusters, reports), activeEonetJson(eonetEvents), rainfallFc),
+    LATEST_CACHE,
+  );
 }
 
 /** Used after a citizen report: no JPS fetch, no station re-serialisation. */
 export async function refreshSnapshotFromState(env: Env, nowMs = Date.now()): Promise<void> {
   const nowIso = new Date(nowMs).toISOString();
-  const [fc, metaTxt, corrTxt] = await Promise.all([
-    getText(env.BUCKET, R2_KEYS.stationsFc), getText(env.BUCKET, R2_KEYS.stationsMeta), getText(env.BUCKET, R2_KEYS.corroboration)]);
+  const [fc, rfFc, metaTxt, corrTxt] = await Promise.all([
+    getText(env.BUCKET, R2_KEYS.stationsFc),
+    getText(env.BUCKET, R2_KEYS.rainfallFc),
+    getText(env.BUCKET, R2_KEYS.stationsMeta),
+    getText(env.BUCKET, R2_KEYS.corroboration),
+  ]);
   if (!fc || !metaTxt || !corrTxt) return; // no cron has run yet; nothing to refresh
-  const warnings = await activeWarningsFromDb(env, nowIso);
+  const [warnings, eonetEvents] = await Promise.all([activeWarningsFromDb(env, nowIso), activeEonetFromDb(env)]);
   const corr = JSON.parse(corrTxt) as Corroboration;
   const { clusters, reports } = await recomputeClusters(env, nowIso, warnings, corr);
-  await publishLatest(env, nowIso, JSON.parse(metaTxt) as StoredMeta, fc, warnings, clusters, reports);
+  await publishLatest(env, nowIso, JSON.parse(metaTxt) as StoredMeta, fc, warnings, clusters, reports, eonetEvents, rfFc ?? '{"type":"FeatureCollection","features":[]}');
 }
 
 export async function loadCorroboration(env: Env): Promise<Corroboration> {
@@ -186,36 +283,56 @@ export async function loadCorroboration(env: Env): Promise<Corroboration> {
 export interface SyncOptions {
   /** Already-classified stations from an external ingester: skips the JPS fetch and parse entirely. */
   jpsStations?: StationRecord[];
+  /** Optional rainfall-only stations parsed from the same upload. */
+  jpsRainfallStations?: RainfallStationRecord[];
 }
 
 export async function runSync(env: Env, nowMs = Date.now(), opts: SyncOptions = {}): Promise<SyncSummary> {
   const t0 = Date.now();
   const nowIso = new Date(nowMs).toISOString();
-  const sum: SyncSummary = { ok: true, jps: "skipped", warnings: "skipped", stations: 0, persisted: 0, stationRowsWritten: 0,
-    historyRowsWritten: 0, warningsStored: 0, clusters: 0, reportsPurged: 0, ms: 0, errors: [] };
+  const sum: SyncSummary = {
+    ok: true, jps: "skipped", warnings: "skipped", eonet: "skipped",
+    stations: 0, rainfallStations: 0, persisted: 0, stationRowsWritten: 0,
+    historyRowsWritten: 0, warningsStored: 0, eonetEvents: 0, clusters: 0, reportsPurged: 0, ms: 0, errors: [],
+  };
 
-  // 1. Both upstreams concurrently; one failing never blocks the other.
-  // JPS_MODE=external: the cron never fetches/parses the 1.3 MB JPS file (CPU fallback); data arrives via /api/admin/ingest-jps.
+  // 1. All upstreams concurrently; EONET is strictly fail-open and never blocks JPS or MET warnings.
   const external = String(env.JPS_MODE) === "external" && !opts.jpsStations;
-  const jpsSource: Promise<StationRecord[]> | null = opts.jpsStations ? Promise.resolve(opts.jpsStations) : external ? null : fetchJps(nowMs);
-  const [jpsR, warnR] = await Promise.allSettled([jpsSource ?? Promise.reject(new Error("__external__")), fetchWarnings()]);
+  const jpsSource: Promise<{ stations: StationRecord[]; rainfallStations: RainfallStationRecord[] }> | null =
+    opts.jpsStations
+      ? Promise.resolve({ stations: opts.jpsStations, rainfallStations: opts.jpsRainfallStations ?? [] })
+      : external
+        ? null
+        : fetchJpsAll(nowMs);
+  const [jpsR, warnR, eonetR] = await Promise.allSettled([
+    jpsSource ?? Promise.reject(new Error("__external__")),
+    fetchWarnings(),
+    fetchEonetEvents(),
+  ]);
   const prevMetaTxt = await getText(env.BUCKET, R2_KEYS.stationsMeta);
-  const prevMeta: StoredMeta = prevMetaTxt ? JSON.parse(prevMetaTxt) : { jps_last_sync_utc: null, warnings_last_sync_utc: null, counts: { live: 0, stale: 0, faulty: 0, alert: 0, warning: 0, danger: 0 } };
+  const prevMeta: StoredMeta = prevMetaTxt ? JSON.parse(prevMetaTxt) : { jps_last_sync_utc: null, warnings_last_sync_utc: null, eonet_last_sync_utc: null, counts: { live: 0, stale: 0, faulty: 0, alert: 0, warning: 0, danger: 0 } };
   const meta: StoredMeta = { ...prevMeta };
 
   let corr = await loadCorroboration(env);
   let stationsFc: string | null = null;
+  let rainfallFc: string | null = null;
 
   if (jpsR.status === "fulfilled") {
     sum.jps = "ok";
     try {
-      const stations = await syncStations(env, jpsR.value, nowMs, sum);
+      const stations = await syncStations(env, jpsR.value.stations, nowMs, sum);
+      const rf = jpsR.value.rainfallStations;
       sum.stations = stations.length;
+      sum.rainfallStations = rf.length;
       stationsFc = stationsFeatureCollection(stations);
+      rainfallFc = rainfallStationsFeatureCollection(rf);
       meta.jps_last_sync_utc = nowIso;
-      meta.counts = countStations(stations);
-      corr = { generated: nowIso, elevated: elevatedStations(stations),
-        places: stations.filter((s) => s.health !== "FAULTY").map((s) => [s.lat, s.lng, s.state, s.district]) };
+      meta.counts = { ...countStations(stations), rainfall_stations: rf.length };
+      corr = {
+        generated: nowIso,
+        elevated: elevatedStations(stations),
+        places: stations.filter((s) => s.health !== "FAULTY").map((s) => [s.lat, s.lng, s.state, s.district]),
+      };
     } catch (e) { sum.ok = false; sum.jps = "db-error"; sum.errors.push(`stations: ${(e as Error).message}`); }
   } else if (external) { sum.jps = "external"; }
   else { sum.ok = false; sum.jps = "failed"; sum.errors.push(`jps: ${(jpsR.reason as Error).message}`); }
@@ -225,19 +342,41 @@ export async function runSync(env: Env, nowMs = Date.now(), opts: SyncOptions = 
     catch (e) { sum.ok = false; sum.warnings = "db-error"; sum.errors.push(`warnings: ${(e as Error).message}`); }
   } else { sum.ok = false; sum.warnings = "failed"; sum.errors.push(`warnings: ${(warnR.reason as Error).message}`); }
 
+  // NASA EONET v3: strictly fail-open (never sets sum.ok = false on timeout/error/missing table).
+  let liveEonet: EonetEventRecord[] | null = null;
+  if (eonetR.status === "fulfilled") {
+    liveEonet = eonetR.value;
+    sum.eonet = "ok";
+    meta.eonet_last_sync_utc = nowIso;
+    try {
+      await syncEonetEvents(env, eonetR.value, nowIso);
+    } catch (e) {
+      sum.eonet = "memory-only";
+      sum.errors.push(`eonet-db: ${(e as Error).message}`);
+    }
+  } else {
+    sum.eonet = "failed";
+    sum.errors.push(`eonet: ${(eonetR.reason as Error).message}`);
+  }
+
   // 4-6. Clusters, then the single R2 bundle (stale station data is reused if JPS failed).
   const warnings = await activeWarningsFromDb(env, nowIso);
+  const eonetEvents = liveEonet ?? (await activeEonetFromDb(env));
+  sum.eonetEvents = eonetEvents.length;
   const { clusters, reports } = await recomputeClusters(env, nowIso, warnings, corr, sum);
   sum.clusters = clusters.length;
   if (stationsFc) {
-    await Promise.all([
+    const writes = [
       putJson(env.BUCKET, R2_KEYS.stationsFc, stationsFc, "private, max-age=0"),
       putJson(env.BUCKET, R2_KEYS.corroboration, JSON.stringify(corr), "private, max-age=0"),
-    ]);
+    ];
+    if (rainfallFc) writes.push(putJson(env.BUCKET, R2_KEYS.rainfallFc, rainfallFc, "private, max-age=0"));
+    await Promise.all(writes);
   }
   await putJson(env.BUCKET, R2_KEYS.stationsMeta, JSON.stringify(meta), "private, max-age=0");
   const fc = stationsFc ?? (await getText(env.BUCKET, R2_KEYS.stationsFc));
-  if (fc) await publishLatest(env, nowIso, meta, fc, warnings, clusters, reports);
+  const rfOut = rainfallFc ?? (await getText(env.BUCKET, R2_KEYS.rainfallFc)) ?? '{"type":"FeatureCollection","features":[]}';
+  if (fc) await publishLatest(env, nowIso, meta, fc, warnings, clusters, reports, eonetEvents, rfOut);
   else sum.errors.push("no station snapshot available yet; latest.json not written");
   sum.ms = Date.now() - t0;
   return sum;

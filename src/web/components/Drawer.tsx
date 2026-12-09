@@ -1,30 +1,33 @@
-import { stateLabel } from "../regions";
-import { ChevronLeft, ChevronRight, AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2, CircleHelp, ShieldCheck, ShieldQuestion, Siren, WifiOff, X, Wrench } from "lucide-react";
+import {
+  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2,
+  ChevronLeft, ChevronRight, CircleHelp, CloudRain, ExternalLink, Satellite, ShieldCheck, ShieldQuestion,
+  Siren, WifiOff, Wrench, X,
+} from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
-import { fetchHistory } from "../api";
+import { fetchHistory, fetchRainfallBaseline } from "../api";
 import { DEPTH_LABEL, t, type Key, type Lang } from "../i18n";
-import type { ClusterProps, Selection, StationProps } from "../types";
+import { stateLabel } from "../regions";
+import type { ClusterProps, EonetEventItem, RainfallBaselineResult, RainfallStationProps, Selection, StationProps } from "../types";
 import { useDialog } from "../useDialog";
 import { DiffDeltaPill } from "../vault/diff-delta-pill";
 import { InlineSparkline } from "../vault/inline-sparkline";
 import { Emergency } from "./Emergency";
+import { ForecastContent } from "./ForecastSheet";
 
 const STATUS: Record<string, { color: string; icon: ReactNode; key: Key }> = {
-  NORMAL: { color: "var(--st-normal)", icon: <CheckCircle2 size={13} aria-hidden />, key: "normal" },
-  ALERT: { color: "var(--st-alert)", icon: <AlertTriangle size={13} aria-hidden />, key: "alert" },
-  WARNING: { color: "var(--st-warning)", icon: <Siren size={13} aria-hidden />, key: "warningSev" },
-  DANGER: { color: "var(--st-danger)", icon: <AlertOctagon size={13} aria-hidden />, key: "danger" },
-  UNKNOWN: { color: "var(--fui-ink-muted)", icon: <CircleHelp size={13} aria-hidden />, key: "normal" },
+  NORMAL: { color: "var(--st-normal)", icon: <CheckCircle2 size={14} aria-hidden />, key: "normal" },
+  ALERT: { color: "var(--st-alert)", icon: <AlertTriangle size={14} aria-hidden />, key: "alert" },
+  WARNING: { color: "var(--st-warning)", icon: <Siren size={14} aria-hidden />, key: "warningSev" },
+  DANGER: { color: "var(--st-danger)", icon: <AlertOctagon size={14} aria-hidden />, key: "danger" },
+  UNKNOWN: { color: "var(--fui-ink-muted)", icon: <CircleHelp size={14} aria-hidden />, key: "normal" },
 };
 const HEALTH: Record<string, { color: string; icon: ReactNode; key: Key }> = {
   LIVE: { color: "var(--st-normal)", icon: <CheckCircle2 size={13} aria-hidden />, key: "healthLive" },
   STALE: { color: "var(--fui-ink-muted)", icon: <WifiOff size={13} aria-hidden />, key: "healthStale" },
   FAULTY: { color: "var(--fui-ink-muted)", icon: <Wrench size={13} aria-hidden />, key: "healthFaulty" },
 };
-const Chip = ({ s, label }: { s: { color: string; icon: ReactNode }; label: string }) => <span className="chip" style={{ color: s.color }}>{s.icon}{label}</span>;
 
-/** Step between the gauges of one severity in the chosen area without closing the sheet (the dock is hidden behind it on phones). */
 export interface Cycle { label: string; index: number; total: number; onPrev: () => void; onNext: () => void }
 
 export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection | null; lang: Lang; ageLevel: "fresh" | "late" | "stale"; cycle: Cycle | null; onClose: () => void }) {
@@ -35,7 +38,7 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
   useEffect(() => setDy(0), [sel]);
   useDialog(box, onClose, sel !== null);
   if (!sel) return null;
-  // Mobile bottom sheet: drag the handle down to dismiss, or swipe it sideways to step to the previous/next gauge.
+
   const down = (e: React.PointerEvent) => { y0.current = e.clientY; x0.current = e.clientX; e.currentTarget.setPointerCapture(e.pointerId); };
   const move = (e: React.PointerEvent) => { if (y0.current != null) setDy(Math.max(0, e.clientY - y0.current)); };
   const up = (e: React.PointerEvent) => {
@@ -46,10 +49,20 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
     if (dy > 70) onClose(); else setDy(0);
   };
   const urgent = sel.kind === "station" && (sel.props.status === "DANGER" || sel.props.status === "WARNING");
+  const kindLabel =
+    sel.kind === "station" ? t(lang, "riverGauge")
+    : sel.kind === "rainfall" ? t(lang, "rainfallGauge")
+    : sel.kind === "eonet" ? t(lang, "eonetHeading")
+    : t(lang, "communityReport");
+
   return (
-    <aside ref={box} role="dialog" aria-label={t(lang, sel.kind === "station" ? "gaugeDetails" : "clusterDetails")}
-      className="drawer-sheet sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(68%,calc(100dvh-9rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[22rem] md:pt-4"
-      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--fui-surface)" }}>
+    <aside
+      ref={box}
+      role="dialog"
+      aria-label={sel.kind === "station" ? t(lang, "gaugeDetails") : sel.kind === "eonet" ? t(lang, "eonetHeading") : t(lang, "clusterDetails")}
+      className="drawer-sheet sheet glass r-sheet absolute inset-x-3 bottom-3 z-20 max-h-[min(74dvh,calc(100dvh-7rem))] overflow-y-auto overscroll-contain px-5 pb-0 pt-2 md:inset-x-auto md:bottom-auto md:right-[4.75rem] md:top-3 md:max-h-[calc(100%-1.5rem)] md:w-[23rem] md:pt-4"
+      style={{ transform: dy ? `translateY(${dy}px)` : undefined, transition: y0.current == null ? "transform .18s ease" : "none", background: "var(--fui-surface)" }}
+    >
       <div className="drawer-grab md:hidden touch-none py-2" onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}><div className="grab" /></div>
       <div className="flex items-center justify-between gap-1">
         {cycle && cycle.total > 1 ? (
@@ -58,16 +71,75 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
             <span className="num truncate text-[13px] font-semibold" aria-live="polite">{cycle.index} {t(lang, "ofWord")} {cycle.total} · {cycle.label}</span>
             <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onNext} aria-label={`${t(lang, "nextGauge")}: ${cycle.label}`}><ChevronRight size={20} aria-hidden /></button>
           </div>
-        ) : <span className="lbl">{t(lang, sel.kind === "station" ? "riverGauge" : "communityReport")}</span>}
+        ) : <span className="lbl">{kindLabel}</span>}
         <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 shrink-0 !px-0"><X size={20} aria-hidden /></button>
       </div>
-      {sel.kind === "station" ? <StationPanel p={sel.props} lang={lang} ageLevel={ageLevel} /> : <ClusterPanel p={sel.props} lang={lang} />}
-      {/* The safe action stays on screen however far the sheet is scrolled. */}
+
+      {sel.kind === "station" && <StationPanel p={sel.props} coords={sel.coords} lang={lang} ageLevel={ageLevel} />}
+      {sel.kind === "rainfall" && <RainfallPanel p={sel.props} coords={sel.coords} lang={lang} />}
+      {sel.kind === "eonet" && <EonetPanel ev={sel.props} lang={lang} />}
+      {sel.kind === "cluster" && <ClusterPanel p={sel.props} lang={lang} />}
+
       <div className="drawer-emergency sticky bottom-0 -mx-5 mt-4 border-t border-[var(--fui-border)] px-5 pt-3" style={{ background: "var(--fui-surface)", paddingBottom: "max(0.75rem, env(safe-area-inset-bottom))", display: urgent ? undefined : "none" }}>
         {urgent && <Emergency lang={lang} className="w-full" />}
       </div>
       {!urgent && <div style={{ height: "max(1.25rem, env(safe-area-inset-bottom))" }} />}
     </aside>
+  );
+}
+
+/** Lazy-loaded NASA POWER 7-day catchment rainfall baseline block (explicitly lagged, not live). */
+function NasaPowerBlock({ lat, lng, lang }: { lat: number; lng: number; lang: Lang }) {
+  const [baseline, setBaseline] = useState<RainfallBaselineResult | null | "error">(null);
+
+  useEffect(() => {
+    let live = true;
+    setBaseline(null);
+    fetchRainfallBaseline(lat, lng)
+      .then((res) => { if (live) setBaseline(res); })
+      .catch(() => { if (live) setBaseline("error"); });
+    return () => { live = false; };
+  }, [lat, lng]);
+
+  const fmtDate = (iso: string) => {
+    const d = new Date(`${iso}T00:00:00Z`);
+    if (Number.isNaN(d.getTime())) return iso;
+    return new Intl.DateTimeFormat(lang === "bm" ? "ms-MY" : "en-MY", { day: "numeric", month: "short", timeZone: "UTC" }).format(d);
+  };
+
+  return (
+    <section className="mt-5 border-t border-[var(--fui-border)] pt-4">
+      <h3 className="lbl flex items-center gap-1.5"><Satellite size={13} aria-hidden />{t(lang, "powerHeading")}</h3>
+      {baseline === null ? (
+        <p className="mt-1.5 text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
+      ) : baseline === "error" ? (
+        <p className="mt-1.5 text-xs text-[var(--fui-ink-muted)]">{t(lang, "powerUnavailable")}</p>
+      ) : baseline.daysCount === 0 ? (
+        <p className="mt-1.5 text-xs text-[var(--fui-ink-muted)]">{t(lang, "powerNoDays")}</p>
+      ) : (
+        <div className="mt-2">
+          <div className="flex items-baseline justify-between gap-2">
+            <span className="mono text-2xl font-semibold tracking-tight">
+              {baseline.totalMm.toFixed(1)}<span className="ml-1 text-xs font-normal text-[var(--fui-ink-muted)]">mm</span>
+            </span>
+            <span className="mono text-xs text-[var(--fui-ink-muted)]">
+              {baseline.startDate && baseline.endDate ? `${fmtDate(baseline.startDate)} – ${fmtDate(baseline.endDate)} UTC` : `${baseline.daysCount}d`}
+            </span>
+          </div>
+          <p className="mt-0.5 text-[11px] leading-snug text-[var(--fui-ink-muted)]">{t(lang, "powerLagNote")}</p>
+          {baseline.daily.length >= 2 && (
+            <div className="mt-2">
+              <InlineSparkline
+                data={baseline.daily.map((d) => d.mm)}
+                label={t(lang, "powerDailyLabel")}
+                unit=" mm"
+                height={62}
+              />
+            </div>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -105,49 +177,184 @@ function StatusBand({ p, lang, old }: { p: StationProps; lang: Lang; old: boolea
     : thr != null ? (lang === "bm" ? `${name}. ${p.level >= thr ? "Pada atau melebihi" : "Hampir"} ${t(lang, "levelWord")} ${lvl} ${thr} m.` : `${name}. ${p.level >= thr ? "At or above" : "Near"} the ${lvl} level of ${thr} m.`)
     : lang === "bm" ? `${name}: ${t(lang, "levelWord")} dicapai.` : `${name} level reached.`;
   return (
-    <div role="status" className="mt-3 flex items-start gap-2 rounded-xl p-3 text-sm font-semibold leading-snug" style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 12%, transparent)`, border: `1px solid color-mix(in srgb, ${st.color} 35%, transparent)` }}>
+    <div role="status" className="mt-3 flex items-start gap-2 rounded-xl p-3 text-sm font-semibold leading-snug" style={{ color: st.color, background: `color-mix(in srgb, ${st.color} 11%, transparent)`, border: `1px solid color-mix(in srgb, ${st.color} 32%, transparent)` }}>
       <span className="mt-0.5 shrink-0">{st.icon}</span><span>{text}{old && p.updated ? ` (${t(lang, "asOf")} ${fmtMyt(p.updated, true)} MYT)` : ""}</span>
     </div>
   );
 }
 
-function StationPanel({ p, lang, ageLevel }: { p: StationProps; lang: Lang; ageLevel: "fresh" | "late" | "stale" }) {
-  // A gauge is only as live as the snapshot it came from: a stalled sync must not leave a green "Live" chip.
+function StationPanel({ p, coords, lang, ageLevel }: { p: StationProps; coords: [number, number]; lang: Lang; ageLevel: "fresh" | "late" | "stale" }) {
+  const [tab, setTab] = useState<"live" | "forecast">("live");
   const health = p.health === "LIVE" && ageLevel !== "fresh" ? "STALE" : p.health;
   const [hist, setHist] = useState<{ t: string; v: number }[] | null | "error">(null);
   const [tries, setTries] = useState(0);
   useEffect(() => {
+    setTab("live");
     setHist(null);
     let live = true;
     fetchHistory(p.id).then((r) => live && setHist(r.points)).catch(() => live && setHist("error"));
     return () => { live = false; };
   }, [p.id, tries]);
+
   const TrendIcon = p.trend === "RISING" ? ArrowUpRight : p.trend === "FALLING" ? ArrowDownRight : ArrowRight;
   const rise = p.rise;
   const trend = p.trend === "RISING" ? t(lang, "rising") : p.trend === "FALLING" ? t(lang, "falling") : p.trend === "STEADY" ? t(lang, "steady") : null;
+  const hMeta = HEALTH[health]!;
+  const sMeta = STATUS[p.status]!;
+
   return (
     <div>
       <div className="mt-1">
         <h2 tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight outline-none">{p.name}</h2>
-        <p className="mt-0.5 text-sm text-[var(--fui-ink-muted)]">{[p.district, p.state ? stateLabel(p.state.toUpperCase(), lang) : null].filter(Boolean).join(", ")}</p>
+        <p className="mt-0.5 text-xs text-[var(--fui-ink-muted)]">
+          {[p.district, p.state ? stateLabel(p.state.toUpperCase(), lang) : null].filter(Boolean).join(", ")}
+          {" · "}
+          <span className="font-semibold" style={{ color: hMeta.color }}>{t(lang, hMeta.key)}</span>
+          {" · "}
+          <span className="font-semibold" style={{ color: sMeta.color }}>{t(lang, sMeta.key)}</span>
+        </p>
       </div>
-      <StatusBand p={p} lang={lang} old={ageLevel !== "fresh"} />
-      <div className="mt-3 flex flex-wrap gap-2"><Chip s={HEALTH[health]!} label={t(lang, HEALTH[health]!.key)} /><Chip s={STATUS[p.status]!} label={t(lang, STATUS[p.status]!.key)} /></div>
-      {p.reason && <p className="mt-3 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug">{p.reason}</p>}
-      <p className="mono mt-4 text-4xl font-semibold tracking-tight">{p.level != null ? p.level.toFixed(2) : "—"}<span className="ml-1 text-base text-[var(--fui-ink-muted)]">m</span></p>
-      <LevelBar p={p} lang={lang} />
-      <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
-        {trend && <div><dt className="lbl">{t(lang, "waterLevel")}</dt><dd className="flex items-center gap-1 font-medium"><TrendIcon size={16} aria-hidden />{trend}</dd></div>}
-        {rise != null && Math.abs(rise) >= 0.005 && <div><dt className="lbl">{t(lang, "changePerHour")}</dt><dd><DiffDeltaPill delta={`${rise > 0 ? "+" : ""}${rise.toFixed(2)} m/hr`} label="" polarity={rise > 0.02 ? "negative" : rise < -0.02 ? "positive" : "neutral"} direction={rise > 0.02 ? "up" : rise < -0.02 ? "down" : "flat"} /></dd></div>}
-        {p.etaMin != null && <div className="col-span-2"><dt className="lbl">{t(lang, "etaTitle")}</dt><dd className="mono">{t(lang, "etaAbout")} {Math.floor(p.etaMin / 60)} {t(lang, "hrAgo")} {p.etaMin % 60} min {t(lang, "etaRate")}</dd></div>}
-        {p.rain1h != null && <div><dt className="lbl">{t(lang, "rainHour")}</dt><dd className="mono">{p.rain1h} mm</dd></div>}
-        <div className="col-span-2"><dt className="lbl">{t(lang, "lastReading")}</dt><dd className="mono">{fmtMyt(p.updated, true)} MYT</dd></div>
+
+      {/* Live vs Forecast & Wind tabs */}
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-[var(--fui-elevated)] p-1" role="tablist">
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "live"}
+          onClick={() => setTab("live")}
+          className={`min-h-10 rounded-md px-3 text-xs font-semibold transition-colors ${tab === "live" ? "bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "text-[var(--fui-ink-muted)] hover:text-[var(--fui-ink)]"}`}
+        >
+          {t(lang, "tabLive")}
+        </button>
+        <button
+          type="button"
+          role="tab"
+          aria-selected={tab === "forecast"}
+          onClick={() => setTab("forecast")}
+          className={`min-h-10 rounded-md px-3 text-xs font-semibold transition-colors ${tab === "forecast" ? "bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "text-[var(--fui-ink-muted)] hover:text-[var(--fui-ink)]"}`}
+        >
+          {t(lang, "tabForecast")}
+        </button>
+      </div>
+
+      {tab === "forecast" ? (
+        <div className="mt-3">
+          <ForecastContent lat={coords[1]} lng={coords[0]} district={p.district} state={p.state} lang={lang} />
+        </div>
+      ) : (
+        <>
+          <StatusBand p={p} lang={lang} old={ageLevel !== "fresh"} />
+          {p.reason && <p className="mt-3 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug">{p.reason}</p>}
+          <p className="mono mt-4 text-4xl font-semibold tracking-tight">{p.level != null ? p.level.toFixed(2) : "—"}<span className="ml-1 text-base text-[var(--fui-ink-muted)]">m</span></p>
+          <LevelBar p={p} lang={lang} />
+          <dl className="mt-4 grid grid-cols-2 gap-x-3 gap-y-3 text-sm">
+            {trend && <div><dt className="lbl">{t(lang, "waterLevel")}</dt><dd className="flex items-center gap-1 font-medium"><TrendIcon size={16} aria-hidden />{trend}</dd></div>}
+            {rise != null && Math.abs(rise) >= 0.005 && <div><dt className="lbl">{t(lang, "changePerHour")}</dt><dd><DiffDeltaPill delta={`${rise > 0 ? "+" : ""}${rise.toFixed(2)} m/hr`} label="" polarity={rise > 0.02 ? "negative" : rise < -0.02 ? "positive" : "neutral"} direction={rise > 0.02 ? "up" : rise < -0.02 ? "down" : "flat"} /></dd></div>}
+            {p.etaMin != null && <div className="col-span-2"><dt className="lbl">{t(lang, "etaTitle")}</dt><dd className="mono">{t(lang, "etaAbout")} {Math.floor(p.etaMin / 60)} {t(lang, "hrAgo")} {p.etaMin % 60} min {t(lang, "etaRate")}</dd></div>}
+            {p.rain1h != null && <div><dt className="lbl">{t(lang, "rainHour")}</dt><dd className="mono">{p.rain1h} mm</dd></div>}
+            <div className="col-span-2"><dt className="lbl">{t(lang, "lastReading")}</dt><dd className="mono">{fmtMyt(p.updated, true)} MYT</dd></div>
+          </dl>
+          <h3 className="lbl mt-5">{t(lang, "last6h")}</h3>
+          {hist === null ? <p className="text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
+            : hist === "error" ? <p className="flex items-center gap-2 text-xs text-[var(--fui-ink-muted)]">{t(lang, "historyError")}<button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "tryAgain")}</button></p>
+            : hist.length >= 2 ? <InlineSparkline data={hist.map((h) => h.v)} label={t(lang, "waterLevel")} unit=" m" height={76} />
+            : <p className="text-xs leading-snug text-[var(--fui-ink-muted)]">{hist.length ? t(lang, "oneReading") : ["SELANGOR", "KUALA LUMPUR", "PUTRAJAYA"].includes(p.state.toUpperCase()) ? t(lang, "noReadings6h") : t(lang, "historyScope")}</p>}
+
+          {/* Lazy-loaded NASA POWER 7-day catchment rainfall baseline */}
+          <NasaPowerBlock lat={coords[1]} lng={coords[0]} lang={lang} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function RainfallPanel({ p, coords, lang }: { p: RainfallStationProps; coords: [number, number]; lang: Lang }) {
+  const [tab, setTab] = useState<"live" | "forecast">("live");
+  useEffect(() => setTab("live"), [p.id]);
+  return (
+    <div>
+      <div className="mt-1">
+        <h2 tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight outline-none">{p.name}</h2>
+        <p className="mt-0.5 text-xs text-[var(--fui-ink-muted)]">{[p.district, p.state ? stateLabel(p.state.toUpperCase(), lang) : null].filter(Boolean).join(", ")}</p>
+      </div>
+      <div className="mt-3 grid grid-cols-2 gap-1 rounded-lg bg-[var(--fui-elevated)] p-1" role="tablist">
+        <button type="button" role="tab" aria-selected={tab === "live"} onClick={() => setTab("live")} className={`min-h-10 rounded-md px-3 text-xs font-semibold ${tab === "live" ? "bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "text-[var(--fui-ink-muted)]"}`}>{t(lang, "tabLive")}</button>
+        <button type="button" role="tab" aria-selected={tab === "forecast"} onClick={() => setTab("forecast")} className={`min-h-10 rounded-md px-3 text-xs font-semibold ${tab === "forecast" ? "bg-[var(--seg-active)] text-[var(--seg-active-ink)]" : "text-[var(--fui-ink-muted)]"}`}>{t(lang, "tabForecast")}</button>
+      </div>
+      {tab === "forecast" ? (
+        <div className="mt-3"><ForecastContent lat={coords[1]} lng={coords[0]} district={p.district} state={p.state} lang={lang} /></div>
+      ) : (
+        <>
+          <p className="mono mt-4 flex items-baseline gap-1 text-4xl font-semibold tracking-tight text-[var(--fui-signal-active)]">
+            <CloudRain size={24} className="mr-1 self-center" aria-hidden />
+            {p.rain1h != null ? p.rain1h.toFixed(1) : "—"}
+            <span className="text-base font-normal text-[var(--fui-ink-muted)]">mm/h</span>
+          </p>
+          <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+            {p.rainStatus && <div><dt className="lbl">{t(lang, "rainIntensity")}</dt><dd className="font-medium">{p.rainStatus}</dd></div>}
+            <div className="col-span-2"><dt className="lbl">{t(lang, "lastReading")}</dt><dd className="mono">{fmtMyt(p.updated, true)} MYT</dd></div>
+          </dl>
+          <NasaPowerBlock lat={coords[1]} lng={coords[0]} lang={lang} />
+        </>
+      )}
+    </div>
+  );
+}
+
+function EonetPanel({ ev, lang }: { ev: EonetEventItem; lang: Lang }) {
+  const isStorm = ev.category === "severeStorms";
+  const tone = isStorm ? "var(--wx)" : "var(--eonet)";
+  return (
+    <div>
+      <div className="mt-1">
+        <p className="text-xs font-semibold" style={{ color: tone }}>
+          {isStorm ? t(lang, "eonetStorm") : t(lang, "eonetFlood")}
+        </p>
+        <h2 tabIndex={-1} className="mt-1 text-xl font-semibold leading-tight tracking-tight outline-none">{ev.title}</h2>
+      </div>
+      <dl className="mt-4 grid grid-cols-2 gap-3 text-sm">
+        {ev.eventDate && (
+          <div className="col-span-2">
+            <dt className="lbl">{t(lang, "eonetUpdated")}</dt>
+            <dd className="mono">{fmtMyt(ev.eventDate, true)} MYT</dd>
+          </div>
+        )}
+        <div>
+          <dt className="lbl">{t(lang, "eonetCoordinates")}</dt>
+          <dd className="mono text-xs">{ev.lat.toFixed(3)}, {ev.lng.toFixed(3)}</dd>
+        </div>
+        {ev.magnitudeValue != null && (
+          <div>
+            <dt className="lbl">Magnitude</dt>
+            <dd className="mono">{ev.magnitudeValue} {ev.magnitudeUnit ?? ""}</dd>
+          </div>
+        )}
       </dl>
-      <h3 className="lbl mt-5">{t(lang, "last6h")}</h3>
-      {hist === null ? <p className="text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
-        : hist === "error" ? <p className="flex items-center gap-2 text-xs text-[var(--fui-ink-muted)]">{t(lang, "historyError")}<button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "tryAgain")}</button></p>
-        : hist.length >= 2 ? <InlineSparkline data={hist.map((h) => h.v)} label={t(lang, "waterLevel")} unit=" m" height={80} />
-        : <p className="text-xs leading-snug text-[var(--fui-ink-muted)]">{hist.length ? t(lang, "oneReading") : ["SELANGOR", "KUALA LUMPUR", "PUTRAJAYA"].includes(p.state.toUpperCase()) ? t(lang, "noReadings6h") : t(lang, "historyScope")}</p>}
+      <p className="mt-4 rounded-lg bg-[var(--fui-elevated)] p-3 text-xs leading-snug text-[var(--fui-ink-muted)]">
+        {t(lang, "eonetContextNote")}
+      </p>
+      {(ev.sources.length > 0 || ev.link) && (
+        <div className="mt-4 border-t border-[var(--fui-border)] pt-3">
+          <h3 className="lbl">{t(lang, "eonetSources")}</h3>
+          <ul className="mt-1.5 space-y-1.5">
+            {ev.sources.map((s) => (
+              <li key={s.url}>
+                <a href={s.url} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 text-xs font-semibold text-[var(--fui-signal-active)] underline underline-offset-2">
+                  <ExternalLink size={13} aria-hidden />{s.id}
+                </a>
+              </li>
+            ))}
+            {ev.link && (
+              <li>
+                <a href={ev.link} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-10 items-center gap-1.5 text-xs font-medium text-[var(--fui-ink-muted)] underline underline-offset-2 hover:text-[var(--fui-signal-active)]">
+                  <ExternalLink size={13} aria-hidden />NASA EONET JSON
+                </a>
+              </li>
+            )}
+          </ul>
+        </div>
+      )}
+      <NasaPowerBlock lat={ev.lat} lng={ev.lng} lang={lang} />
     </div>
   );
 }
@@ -160,23 +367,27 @@ const TIER: Record<string, { color: string; icon: ReactNode; key: Key }> = {
 
 function ClusterPanel({ p, lang }: { p: ClusterProps; lang: Lang }) {
   const d = DEPTH_LABEL[p.maxDepth]!;
+  const tier = TIER[p.tier]!;
   return (
     <div>
       <div className="mt-1">
         <h2 tabIndex={-1} className="text-xl font-semibold leading-tight tracking-tight outline-none">{p.label ?? t(lang, "communityHeading")}</h2>
-        <div className="mt-3 flex flex-wrap items-center gap-2">
-          <Chip s={TIER[p.tier]!} label={t(lang, TIER[p.tier]!.key)} />
-          <span className="text-sm">{p.count} {t(lang, p.count === 1 ? "reportWord" : "reportsWord")} · {t(lang, "maxWord")} <b>{lang === "bm" ? d.bm : d.en}</b></span>
-        </div>
+        <p className="mt-1.5 flex flex-wrap items-center gap-1.5 text-xs text-[var(--fui-ink-muted)]">
+          <span className="inline-flex items-center gap-1 font-semibold" style={{ color: tier.color }}>{tier.icon}{t(lang, tier.key)}</span>
+          <span>·</span>
+          <span>{p.count} {t(lang, p.count === 1 ? "reportWord" : "reportsWord")}</span>
+          <span>·</span>
+          <span>{t(lang, "maxWord")} <b className="text-[var(--fui-ink)]">{lang === "bm" ? d.bm : d.en}</b></span>
+        </p>
       </div>
-      <p className="mt-2 text-sm">{p.summary}</p>
+      {p.summary && <p className="mt-2 text-sm">{p.summary}</p>}
       <p className="mt-1 text-xs leading-snug text-[var(--fui-ink-muted)]">{t(lang, "pinsExpire")}</p>
       <ul className="mt-4 space-y-2">
         {p.reports.map((r, i) => (
           <li key={i} className="rounded-xl border border-[var(--fui-border)] bg-[var(--fui-elevated)] p-3 text-sm">
             <div className="lbl flex justify-between"><span className="font-semibold text-[var(--fui-ink)]">{lang === "bm" ? (DEPTH_LABEL[r.depth] ?? d).bm : (DEPTH_LABEL[r.depth] ?? d).en}</span><span className="mono">{fmtMyt(r.created, true)} MYT</span></div>
             {r.note && <p className="mt-1 break-words">{r.note}</p>}
-            {r.media ? <a href={r.media} target="_blank" rel="noopener"><img src={r.media} alt={t(lang, "photoAlt")} loading="lazy" className="mt-2 max-h-44 w-full rounded-lg object-cover" /></a>
+            {r.media ? <a href={r.media} target="_blank" rel="noopener noreferrer"><img src={r.media} alt={t(lang, "photoAlt")} loading="lazy" className="mt-2 max-h-44 w-full rounded-lg object-cover" /></a>
               : <p className="mt-1 flex items-center gap-1 text-xs text-[var(--fui-ink-muted)]"><Camera size={12} aria-hidden /> {t(lang, "noPhoto")}</p>}
           </li>
         ))}

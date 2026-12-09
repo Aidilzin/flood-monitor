@@ -1,5 +1,5 @@
 import { Hono } from "hono";
-import { JpsSchemaError, parseJpsRows, validateTrimmedRows } from "../adapters/jps";
+import { JpsSchemaError, parseJpsRainfallRows, parseJpsRows, validateTrimmedRows } from "../adapters/jps";
 import { runSync } from "../services/sync";
 import { safeEqual } from "../services/turnstile";
 
@@ -38,5 +38,5 @@ adminRoutes.post("/admin/ingest-jps", async (c) => {
     return c.json({ error: e instanceof JpsSchemaError ? e.message : "body must be a JSON array of station rows" }, 400);
   }
   const nowMs = Date.now();
-  return c.json(await runSync(c.env, nowMs, { jpsStations: parseJpsRows(rows, nowMs) }));
+  return c.json(await runSync(c.env, nowMs, { jpsStations: parseJpsRows(rows, nowMs), jpsRainfallStations: parseJpsRainfallRows(rows, nowMs) }));
 });

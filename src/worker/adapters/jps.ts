@@ -180,6 +180,47 @@ export function validateTrimmedRows(v: unknown): JpsRow[] {
   return v as JpsRow[];
 }
 
+/** Parse a rainfall-only (RF) JPS row into a compact rainfall station record. */
+export function parseJpsRainfallRow(r: JpsRow, nowMs: number, cache: ParseCache = newParseCache()): import("../../shared/types").RainfallStationRecord | null {
+  if (hasWaterLevel(r) || !r.a) return null;
+  const type = (r.i ?? "").trim();
+  if (!type.includes("RF")) return null;
+  const lat = Number(r.c), lng = Number(r.d);
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || lat < MY_BOUNDS.latMin || lat > MY_BOUNDS.latMax || lng < MY_BOUNDS.lngMin || lng > MY_BOUNDS.lngMax) return null;
+  const rain1h = num(r.u);
+  const rainStatus = (r.x ?? "").trim();
+  if (rain1h === null || rain1h < 0 || /^error$/i.test(rainStatus)) return null;
+  const qs = r.y ?? r.q ?? "";
+  let tm = cache.times.get(qs);
+  if (!tm) { const iso = jpsTimeToUtcIso(qs); tm = { iso, ms: iso ? Date.parse(iso) : NaN }; cache.times.set(qs, tm); }
+  if (!tm.iso || nowMs - tm.ms > STALE_AFTER_MS) return null;
+  return {
+    station_id: r.a.trim(),
+    name: (r.b ?? "").trim() || r.a.trim(),
+    district: (r.e ?? "").trim() || null,
+    state: cachedState(cache, r.f ?? ""),
+    lat,
+    lng,
+    rainfall_1h: rain1h,
+    rainfall_status: rainStatus || null,
+    last_updated_utc: tm.iso,
+  };
+}
+
+/** Extract valid live rainfall-only stations from a JPS payload. */
+export function parseJpsRainfallRows(list: JpsRow[], nowMs: number): import("../../shared/types").RainfallStationRecord[] {
+  const out: import("../../shared/types").RainfallStationRecord[] = [];
+  const seen = new Set<string>();
+  const cache = newParseCache();
+  for (let k = 0; k < list.length; k++) {
+    const r = list[k]!;
+    if (hasWaterLevel(r)) continue;
+    const s = parseJpsRainfallRow(r, nowMs, cache);
+    if (s && !seen.has(s.station_id)) { seen.add(s.station_id); out.push(s); }
+  }
+  return out;
+}
+
 /** Parse the raw payload text. Throws JpsSchemaError if the upstream shape changed. */
 export function parseJpsPayload(text: string, nowMs: number): StationRecord[] {
   let rows: unknown;
@@ -197,6 +238,28 @@ export async function fetchJps(nowMs: number, fetchImpl: typeof fetch = fetch): 
   });
   if (!res.ok) throw new Error(`JPS HTTP ${res.status}`);
   return parseJpsPayload(await res.text(), nowMs);
+}
+
+export async function fetchJpsAll(
+  nowMs: number,
+  fetchImpl: typeof fetch = fetch,
+): Promise<{ stations: StationRecord[]; rainfallStations: import("../../shared/types").RainfallStationRecord[] }> {
+  const res = await fetchImpl(JPS_URL, {
+    headers: { "user-agent": JPS_UA, accept: "application/json" },
+    signal: AbortSignal.timeout(15_000),
+  });
+  if (!res.ok) throw new Error(`JPS HTTP ${res.status}`);
+  const text = await res.text();
+  let rows: unknown;
+  try { rows = JSON.parse(text); } catch { throw new JpsSchemaError("JPS payload is not valid JSON"); }
+  if (!Array.isArray(rows) || rows.length < 100) throw new JpsSchemaError("JPS payload is not a plausible station array");
+  const probe = z.array(rowProbe).safeParse(rows.slice(0, 5));
+  if (!probe.success) throw new JpsSchemaError(`JPS row shape changed: ${probe.error.issues[0]?.path.join(".")}`);
+  const list = rows as JpsRow[];
+  return {
+    stations: parseJpsRows(list, nowMs),
+    rainfallStations: parseJpsRainfallRows(list, nowMs),
+  };
 }
 
 /**

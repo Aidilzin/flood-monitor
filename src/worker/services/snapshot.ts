@@ -1,7 +1,8 @@
 import type {
-  ClusterRecord, ElevatedStation, ReportRow, SnapshotMeta, StationRecord, WarningRecord,
+  ClusterRecord, ElevatedStation, EonetEventRecord, RainfallStationRecord, ReportRow, SnapshotMeta, StationRecord, WarningRecord,
 } from "../../shared/types";
 import { R2_KEYS } from "../../shared/constants";
+import { warningCategory } from "../adapters/met-warnings";
 import { estMinutesToDanger } from "./rise";
 
 const r5 = (n: number) => Math.round(n * 1e5) / 1e5;
@@ -19,6 +20,23 @@ export function stationsFeatureCollection(stations: StationRecord[]): string {
       level: s.water_level, normal: s.normal_level, alert: s.alert_level, warning: s.warning_level, danger: s.danger_level,
       rain1h: s.rainfall_1h, rainStatus: s.rainfall_status, trend: s.trend,
       rise: s.rise_rate_m_per_hr, etaMin: estMinutesToDanger(s.water_level, s.danger_level, s.rise_rate_m_per_hr),
+      updated: s.last_updated_utc,
+    }),
+  }));
+  return JSON.stringify({ type: "FeatureCollection", features });
+}
+
+export function rainfallStationsFeatureCollection(stations: RainfallStationRecord[]): string {
+  const features = stations.map((s) => ({
+    type: "Feature",
+    geometry: { type: "Point", coordinates: [r5(s.lng), r5(s.lat)] },
+    properties: compact({
+      id: s.station_id,
+      name: s.name,
+      district: s.district,
+      state: s.state,
+      rain1h: s.rainfall_1h,
+      rainStatus: s.rainfall_status,
       updated: s.last_updated_utc,
     }),
   }));
@@ -74,12 +92,36 @@ export function activeWarningsJson(ws: WarningRecord[]): string {
     id: w.id, title: w.title_en, headingEn: w.heading_en, headingBm: w.heading_bm,
     textEn: w.text_en, textBm: w.text_bm, instructionEn: w.instruction_en, instructionBm: w.instruction_bm,
     validFrom: w.valid_from_utc, validTo: w.valid_to_utc, issued: w.issued_at_utc,
+    category: w.category ?? warningCategory(w),
+  })));
+}
+
+export function activeEonetJson(events: EonetEventRecord[]): string {
+  return JSON.stringify(events.map((e) => ({
+    id: e.id,
+    title: e.title,
+    category: e.category,
+    categoryTitle: e.category_title,
+    lat: r5(e.lat),
+    lng: r5(e.lng),
+    eventDate: e.event_date_utc,
+    magnitudeValue: e.magnitude_value,
+    magnitudeUnit: e.magnitude_unit,
+    sources: e.sources,
+    link: e.link,
   })));
 }
 
 /** Concatenate pre-serialised parts so a report-triggered refresh never re-stringifies 1,300 stations. */
-export function composeLatest(meta: SnapshotMeta, warningsJson: string, stationsFc: string, clustersFc: string): string {
-  return `{"meta":${JSON.stringify(meta)},"warnings":${warningsJson},"stations":${stationsFc},"clusters":${clustersFc}}`;
+export function composeLatest(
+  meta: SnapshotMeta,
+  warningsJson: string,
+  stationsFc: string,
+  clustersFc: string,
+  eonetJson = "[]",
+  rainfallFc = '{"type":"FeatureCollection","features":[]}',
+): string {
+  return `{"meta":${JSON.stringify(meta)},"warnings":${warningsJson},"eonetEvents":${eonetJson},"stations":${stationsFc},"rainfallStations":${rainfallFc},"clusters":${clustersFc}}`;
 }
 
 export async function putJson(bucket: R2Bucket, key: string, body: string, cache: string): Promise<void> {

@@ -1,0 +1,120 @@
+{
+  "title": "EONET Events",
+  "description": "Natural events from EONET (mocked offline test fixture).",
+  "events": [
+    {
+      "id": "EONET_9001",
+      "title": "Floods in Kelantan and Terengganu, Malaysia",
+      "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_9001",
+      "closed": null,
+      "categories": [
+        { "id": "floods", "title": "Floods" }
+      ],
+      "sources": [
+        { "id": "ReliefWeb", "url": "https://reliefweb.int/report/malaysia/sample-flood" },
+        { "id": "Unsafe", "url": "javascript:alert(1)" }
+      ],
+      "geometry": [
+        {
+          "magnitudeValue": null,
+          "magnitudeUnit": null,
+          "date": "2026-12-01T06:00:00Z",
+          "type": "Point",
+          "coordinates": [102.24, 5.75]
+        },
+        {
+          "magnitudeValue": null,
+          "magnitudeUnit": null,
+          "date": "2026-12-03T12:00:00Z",
+          "type": "Point",
+          "coordinates": [102.31, 5.82]
+        }
+      ]
+    },
+    {
+      "id": "EONET_9002",
+      "title": "Severe Monsoon Storm off Sarawak Coast",
+      "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_9002",
+      "closed": null,
+      "categories": [
+        { "id": "severeStorms", "title": "Severe Storms" }
+      ],
+      "sources": [
+        { "id": "GDACS", "url": "https://www.gdacs.org/report.aspx?eventid=9002" }
+      ],
+      "geometry": [
+        {
+          "magnitudeValue": 45,
+          "magnitudeUnit": "kts",
+          "date": "2026-12-02T00:00:00Z",
+          "type": "Polygon",
+          "coordinates": [
+            [
+              [110.0, 2.0],
+              [112.0, 2.0],
+              [112.0, 4.0],
+              [110.0, 4.0]
+            ]
+          ]
+        }
+      ]
+    },
+    {
+      "id": "EONET_CLOSED",
+      "title": "Old Closed Flood in Pahang",
+      "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_CLOSED",
+      "closed": "2026-11-28T00:00:00Z",
+      "categories": [
+        { "id": "floods", "title": "Floods" }
+      ],
+      "sources": [],
+      "geometry": [
+        {
+          "date": "2026-11-20T00:00:00Z",
+          "type": "Point",
+          "coordinates": [103.3, 3.8]
+        }
+      ]
+    },
+    {
+      "id": "EONET_OUTSIDE",
+      "title": "Floods in Queensland, Australia",
+      "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_OUTSIDE",
+      "closed": null,
+      "categories": [
+        { "id": "floods", "title": "Floods" }
+      ],
+      "sources": [],
+      "geometry": [
+        {
+          "date": "2026-12-03T00:00:00Z",
+          "type": "Point",
+          "coordinates": [145.7, -16.9]
+        }
+      ]
+    },
+    {
+      "id": "EONET_FIRE",
+      "title": "Wildfire in Sabah",
+      "link": "https://eonet.gsfc.nasa.gov/api/v3/events/EONET_FIRE",
+      "closed": null,
+      "categories": [
+        { "id": "wildfires", "title": "Wildfires" }
+      ],
+      "sources": [],
+      "geometry": [
+        {
+          "date": "2026-12-03T00:00:00Z",
+          "type": "Point",
+          "coordinates": [116.5, 5.5]
+        }
+      ]
+    },
+    {
+      "id": "EONET_MALFORMED",
+      "title": "Missing Geometry Event",
+      "categories": [{ "id": "floods", "title": "Floods" }],
+      "geometry": []
+    }
+  ]
+}
