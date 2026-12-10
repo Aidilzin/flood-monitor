@@ -13,6 +13,10 @@ maplibregl.setWorkerUrl(workerUrl);
 export interface MapHandle {
   /** Fit a [west, south, east, north] box inside the part of the map not covered by the HUD. */
   fitArea(bbox: [number, number, number, number], padding: { top: number; bottom: number; left: number; right: number }, animate?: boolean): void;
+  /** Halt any camera animation in flight (rapid region switching holds the map still until the user settles). */
+  stop(): void;
+  /** True while a camera animation (fly/ease/fit) or user gesture is in progress. */
+  isMoving(): boolean;
   flyToPoint(lng: number, lat: number, zoom?: number, bottomPad?: number): void;
   /** Location under the crosshair (accounts for the bottom bar covering part of the map). */
   crosshairPoint(): { lat: number; lng: number };
@@ -191,6 +195,8 @@ export function MapView({
       const [w, s, e, n] = bbox, pw = Math.max(0, 0.05 - (e - w)) / 2, ph = Math.max(0, 0.05 - (n - s)) / 2;
       m.fitBounds([[w - pw, s - ph], [e + pw, n + ph]], { padding, maxZoom: 11, duration: animate ? 900 : 0, essential: true });
     },
+    stop() { mapRef.current?.stop(); },
+    isMoving() { return mapRef.current?.isMoving() ?? false; },
     flyToPoint(lng, lat, zoom = 15, bottomPad) { const m = mapRef.current; if (m) m.flyTo({ center: [lng, lat], zoom: Math.max(m.getZoom(), zoom), padding: { bottom: bottomPad ?? insetRef.current }, essential: true }); },
     crosshairPoint() {
       const m = mapRef.current!, box_ = box.current!;
@@ -480,6 +486,9 @@ export function MapView({
       bounds: initialAllBbox(), fitBoundsOptions: { padding: 24 },
       attributionControl: false,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
+      // The 300 ms label cross-fade re-renders and re-runs symbol placement every frame after each camera
+      // change or tile arrival; on rapid region switching that was ~60% of the map's frames. Labels pop instead.
+      fadeDuration: 0,
     });
     mapRef.current = map;
     if (/(^|[?&])debug\b/.test(location.search)) (window as unknown as { __bnjrMap: maplibregl.Map }).__bnjrMap = map;

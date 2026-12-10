@@ -106,7 +106,23 @@ export default function App() {
   const [outlines, setOutlines] = useState<Outlines | null>(null);
   useEffect(() => { if (area.kind !== "all" && !outlines) fetchOutlines().then(setOutlines).catch(console.error); }, [area, outlines]);
   const outline = useMemo(() => areaOutline(outlines, area, theme), [outlines, area, theme]);
-  function chooseArea(a: Area) { setArea(a); order.current = null; fitTo(a); }
+  /*
+   * Rapid region cycling (All → North → Central …) used to start a fresh 900 ms fitBounds on every click,
+   * interrupting the previous flight mid-air, so MapLibre re-placed every basemap label and fetched tiles
+   * for a zoom that kept changing: ≈85% of main-thread time while cycling (React work was the other ≈15%
+   * and dropped no frames on its own). A click that lands while a flight is still running, or within 400 ms
+   * of the previous one, now jumps straight to the new region (one render at the target, no interpolated
+   * zooms); a single, unhurried click still flies there.
+   */
+  const lastAreaAt = useRef(0);
+  function chooseArea(a: Area) {
+    setArea(a); order.current = null;
+    const now = performance.now();
+    const rapid = now - lastAreaAt.current < 400 || (map.current?.isMoving() ?? false);
+    lastAreaAt.current = now;
+    if (rapid) map.current?.stop();
+    fitTo(a, !rapid);
+  }
 
   // Radar lifecycle
   useEffect(() => {
