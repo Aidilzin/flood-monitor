@@ -2,7 +2,7 @@ import { Check, ChevronDown, CloudLightning, LocateFixed, MapPin, Search, Waves,
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
-import { metStateKey, parseMetText } from "../metText";
+import { metStateKey, metTextLines, parseMetText, type MetArea, type MetSection } from "../metText";
 import { areaLabel, stateLabel, ZONE_IDS, ZONE_LABEL, ZONES, zoneOf, type Area, type StationFeature, type ZoneId } from "../regions";
 import type { EonetEventItem, Feature, RainfallStationProps, WarningItem } from "../types";
 import { firstVisible, isRestoringFocus, setReturnFocus, useDismiss } from "../useDialog";
@@ -381,6 +381,14 @@ export function AreaBar({
 
 const sentenceCase = (s: string) => s.charAt(0).toUpperCase() + s.slice(1).toLowerCase();
 
+/** The clause's lead-in without the phrase that introduces its list ("… expected over the waters of" → "… expected"). */
+function introText(sec: MetSection, showTitle: boolean): string {
+  const intro = sec.intro.replace(/\s*(over the (?:states?|waters) of|di (?:kawasan perairan|negeri))$/i, "");
+  const lead = sec.title?.split(/\s+/)[0]?.toLowerCase();
+  const title = showTitle && sec.title && !intro.toLowerCase().startsWith(lead ?? "") ? `${sentenceCase(sec.title)}: ` : "";
+  return `${title}${intro}.`;
+}
+
 /** Accessible static MET warning summary bar (replaces auto-scrolling marquee) with clickable states. */
 export function WarningChip({
   warnings,
@@ -476,14 +484,14 @@ function WarningBody({
   const span = `${sameDay ? `${t(lang, "today")} ` : ""}${fmtMyt(w.validFrom, !sameDay)}–${fmtMyt(w.validTo)} MYT`;
   const remain = Number.isNaN(end) ? "" : left <= 0 ? t(lang, "ended") : `${t(lang, "endsIn")} ${left >= 60 ? `${Math.floor(left / 60)} ${t(lang, "hrAgo")} ${left % 60} min` : `${left} min`}`;
   const instruction = lang === "bm" ? w.instructionBm : w.instructionEn;
-  const mine = p && areaStates ? p.areas.filter((a) => areaStates.has(metStateKey(a.state))) : [];
-  const others = p ? p.areas.filter((a) => !mine.includes(a)) : [];
+  const isMine = (a: MetArea) => Boolean(areaStates?.has(metStateKey(a.state)));
+  const anyMine = Boolean(p?.areas.some(isMine));
 
-  const row = (a: { state: string; districts: string[] }) => {
+  const row = (a: MetArea) => {
     const key = metStateKey(a.state);
     const clickable = Boolean(zoneOf(key));
     return (
-      <li key={a.state} className="py-1.5">
+      <li key={`${a.state}|${a.districts.join(",")}`} className="py-1.5">
         {clickable ? (
           <button type="button" onClick={() => onPickState(key)} className="text-left font-semibold underline-offset-2 hover:text-[var(--fui-signal-active)] hover:underline">
             {a.state}
@@ -505,16 +513,25 @@ function WarningBody({
       <h2 className="mt-0.5 text-base font-semibold leading-snug">{heading}</h2>
       <p className="num mt-1 text-xs font-medium" style={{ color: tone }}>{span}{remain ? ` · ${remain}` : ""}</p>
       {p ? (
-        <>
-          <p className="mt-2 text-xs text-[var(--fui-ink-muted)]">{p.intro.replace(/\s*(over the states of|di negeri)$/i, "")}.</p>
-          {mine.length > 0 && <><h3 className="lbl mt-3">{t(lang, "inYourArea")}</h3><ul className="divide-y divide-[var(--fui-border)]">{mine.map(row)}</ul></>}
-          <h3 className="lbl mt-3">{mine.length ? `${t(lang, "otherStates")} (${others.length})` : `${t(lang, "affected")} (${others.length})`}</h3>
-          {mine.length > 0 && !more
-            ? <button type="button" className="btn mt-1 text-xs" onClick={() => setMore(true)}>{t(lang, "showMore")} {others.length}</button>
-            : <ul className="divide-y divide-[var(--fui-border)]">{others.map(row)}</ul>}
-        </>
+        p.sections.map((sec, i) => {
+          const mine = sec.areas.filter(isMine), others = sec.areas.filter((a) => !isMine(a));
+          const newLabel = sec.label && sec.label !== p.sections[i - 1]?.label;
+          return (
+            <section key={i} className={i > 0 ? "mt-3 border-t border-dashed border-[var(--fui-border)] pt-3" : ""}>
+              {newLabel && <h3 className="text-xs font-semibold">{sec.label}</h3>}
+              <p className="mt-1 text-xs text-[var(--fui-ink-muted)]">{introText(sec, p.sections.length > 1)}</p>
+              {mine.length > 0 && <><h3 className="lbl mt-3">{t(lang, "inYourArea")}</h3><ul className="divide-y divide-[var(--fui-border)]">{mine.map(row)}</ul></>}
+              <h3 className="lbl mt-3">{mine.length ? `${t(lang, "otherStates")} (${others.length})` : `${t(lang, "affected")} (${others.length})`}</h3>
+              {anyMine && !more
+                ? <button type="button" className="btn mt-1 text-xs" onClick={() => setMore(true)}>{t(lang, "showMore")} {others.length}</button>
+                : <ul className="divide-y divide-[var(--fui-border)]">{others.map(row)}</ul>}
+              {sec.until && p.sections.length > 1 && <p className="num mt-1 text-xs font-medium" style={{ color: tone }}>{t(lang, "until")} {sec.until}</p>}
+              {sec.note && <p className="mt-1 text-xs text-[var(--fui-ink-muted)]">{sec.note}</p>}
+            </section>
+          );
+        })
       ) : (
-        <p className="mt-2 whitespace-pre-line text-xs">{((lang === "bm" ? w.textBm : w.textEn) ?? "").replace(/\s+•\s+/g, "\n")}</p>
+        <p className="mt-2 whitespace-pre-line text-xs">{metTextLines((lang === "bm" ? w.textBm : w.textEn) ?? "")}</p>
       )}
       {instruction && <p className="mt-3 text-xs font-semibold">{t(lang, "instruction")}: <span className="font-normal">{instruction}</span></p>}
     </article>
