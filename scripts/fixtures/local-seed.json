@@ -1,0 +1,89 @@
+{
+  "_comment": "Deterministic LOCAL-ONLY seed for `npm run seed:local`. Station ids start with SEED- so they can never be mistaken for real JPS gauges. Times are relative: the seeder stamps every reading at 'now' (rounded down to 15 min, MYT) and builds history backwards from there. Names follow JPS conventions but the readings are synthetic.",
+  "stations": [
+    {
+      "id": "SEED-SGR-001", "name": "Sungai Langat di Jambatan Kampung Sungai Lui, Batu 18 Hulu Langat",
+      "district": "Hulu Langat", "state": "SELANGOR", "lat": 3.1704, "lng": 101.8813, "type": "RF,WL",
+      "level": 30.85, "status": "Danger", "threshold": 30.5, "trend": "Rising", "rain1h": 42.5, "rainStatus": "Very Heavy",
+      "history": { "start": 29.62, "shape": "rising" }
+    },
+    {
+      "id": "SEED-SGR-002", "name": "Sungai Klang di Jambatan Kampung Jawa Lama, Seksyen 32 Shah Alam",
+      "district": "Petaling", "state": "SELANGOR", "lat": 3.0158, "lng": 101.4903, "type": "WL",
+      "level": 4.38, "status": "Warning", "threshold": 4.2, "trend": "Rising",
+      "history": { "start": 3.71, "shape": "rising" }
+    },
+    {
+      "id": "SEED-SGR-003", "name": "Sungai Selangor di Rantau Panjang, Kuala Kubu Bharu",
+      "district": "Kuala Selangor", "state": "SELANGOR", "lat": 3.4021, "lng": 101.4415, "type": "RF,WL",
+      "level": 5.06, "status": "Alert", "threshold": 5.0, "trend": "Rising", "rain1h": 8.0, "rainStatus": "Moderate",
+      "history": { "start": 4.71, "shape": "rising" }
+    },
+    {
+      "id": "SEED-SGR-004", "name": "Sungai Bernam di Jambatan Skim Pengairan Sungai Besar–Sabak Bernam",
+      "district": "Sabak Bernam", "state": "SELANGOR", "lat": 3.7712, "lng": 100.9905, "type": "WL",
+      "level": 2.12, "status": "Normal", "threshold": 1.8, "trend": "Receding",
+      "history": { "start": 2.31, "shape": "falling" }
+    },
+    {
+      "id": "SEED-KUL-001", "name": "Sg. Gombak di Jalan Tun Razak",
+      "district": "Kuala Lumpur", "state": "WILAYAH PERSEKUTUAN KUALA LUMPUR ", "lat": 3.1698, "lng": 101.7012, "type": "WL",
+      "level": 31.42, "status": "Normal", "threshold": 31.0, "trend": "No Change",
+      "history": { "start": 31.4, "shape": "steady" }
+    },
+    {
+      "id": "SEED-PJY-001", "name": "Tasik Putrajaya di Presint 16",
+      "district": "Putrajaya", "state": "WILAYAH PERSEKUTUAN PUTRAJAYA", "lat": 2.9418, "lng": 101.6874, "type": "WL",
+      "level": 21.05, "status": "Normal", "threshold": 20.5, "trend": "No Change",
+      "history": { "start": 21.02, "shape": "steady" }
+    },
+    {
+      "id": "SEED-KTN-001", "name": "Sungai Kelantan di Jambatan Guillemard, Tanah Merah",
+      "district": "Tanah Merah", "state": "KELANTAN", "lat": 5.8027, "lng": 102.1519, "type": "RF,WL",
+      "level": 17.9, "status": "Warning", "threshold": 17.5, "trend": "Rising", "rain1h": 21.0, "rainStatus": "Heavy"
+    },
+    {
+      "id": "SEED-PHG-001", "name": "Sungai Pahang di Temerloh",
+      "district": "Temerloh", "state": "PAHANG", "lat": 3.4471, "lng": 102.4179, "type": "WL",
+      "level": 31.12, "status": "Alert", "threshold": 31.0, "trend": "Rising"
+    },
+    {
+      "id": "SEED-JHR-001", "name": "Sungai Muar di Buloh Kasap, Segamat",
+      "district": "Segamat", "state": "JOHOR", "lat": 2.5517, "lng": 102.7631, "type": "WL",
+      "level": 8.64, "status": "Danger", "threshold": 8.5, "trend": "Rising"
+    },
+    {
+      "id": "SEED-NSN-001", "name": "Sungai Linggi di Kampung Pengkalan Kempas",
+      "district": "Port Dickson", "state": "NEGERI SEMBILAN", "lat": 2.4819, "lng": 101.9612, "type": "WL",
+      "level": 1.34, "status": "Normal", "threshold": 1.1, "trend": "Receding"
+    },
+    {
+      "id": "SEED-SBH-001", "name": "Sungai Kinabatangan di Kampung Bukit Garam",
+      "district": "Kinabatangan", "state": "SABAH", "lat": 5.4719, "lng": 117.8603, "type": "WL",
+      "level": 6.2, "status": "Normal", "threshold": 5.8, "trend": "No Change"
+    },
+    {
+      "id": "SEED-SWK-001", "name": "Batang Rajang di Kapit",
+      "district": "Kapit", "state": "SARAWAK", "lat": 2.0156, "lng": 112.9331, "type": "WL",
+      "level": 12.8, "status": "Normal", "threshold": 12.0, "trend": "Receding"
+    }
+  ],
+  "reports": [
+    {
+      "id": "00000000-5eed-4000-8000-000000000001", "lat": 3.1712, "lng": 101.8826, "depth": "knee", "minutesAgo": 35,
+      "label": "Hulu Langat, SELANGOR", "description": "Air naik ke paras lutut di jalan masuk kampung."
+    },
+    {
+      "id": "00000000-5eed-4000-8000-000000000002", "lat": 3.1715, "lng": 101.8831, "depth": "waist", "minutesAgo": 10,
+      "label": "Hulu Langat, SELANGOR", "description": "Water at waist level near the surau, road closed."
+    },
+    {
+      "id": "00000000-5eed-4000-8000-000000000003", "lat": 3.0171, "lng": 101.4934, "depth": "ankle", "minutesAgo": 50,
+      "label": "Petaling, SELANGOR", "description": "Shallow water on Jalan Kampung Jawa."
+    },
+    {
+      "id": "00000000-5eed-4000-8000-000000000004", "lat": 5.4141, "lng": 100.3288, "depth": "ankle", "minutesAgo": 80,
+      "label": null, "description": "Flash flood after heavy rain, draining slowly."
+    }
+  ]
+}
