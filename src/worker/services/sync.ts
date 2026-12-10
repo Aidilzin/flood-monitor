@@ -3,7 +3,7 @@ import type {
 } from "../../shared/types";
 import { HISTORY_KEEP_MS, R2_KEYS, REPORT_RETAIN_MS } from "../../shared/constants";
 import { fetchJpsAll, mergeThresholds } from "../adapters/jps";
-import { fetchWarnings, isActive, isDisplayableWarning, isRelevant, warningCategory } from "../adapters/met-warnings";
+import { dedupeWarnings, fetchWarnings, isActive, isDisplayableWarning, isRelevant, warningCategory } from "../adapters/met-warnings";
 import { fetchEonetEvents } from "../adapters/nasa-eonet";
 import { buildClusters, type Place } from "./clustering";
 import { computeRiseRate } from "./rise";
@@ -108,12 +108,20 @@ async function syncStations(env: Env, all: StationRecord[], nowMs: number, sum: 
   return all.map((s) => out.get(s.station_id) ?? mergeThresholds(s, undefined));
 }
 
-async function syncWarnings(env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary): Promise<void> {
+/**
+ * Idempotent: the fetched list is de-duplicated by id first, and the write is an upsert, so a feed that repeats a
+ * warning (or a concurrent sync) can never abort the batch with a UNIQUE violation. Before this, one repeated MET
+ * row failed the whole batch and no warning was stored at all. Only new ids and changed end times are written.
+ */
+export async function syncWarnings(env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary): Promise<void> {
   if (fetched) {
-    const rel = fetched.filter(isDisplayableWarning);
-    const known = new Set((await env.DB.prepare("SELECT id FROM weather_warnings").all<{ id: string }>()).results.map((r) => r.id));
-    const stmts = rel.filter((w) => !known.has(w.id)).map((w) =>
-      env.DB.prepare("INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)")
+    const rel = dedupeWarnings(fetched.filter(isDisplayableWarning));
+    const known = new Map((await env.DB.prepare("SELECT id, valid_to_utc FROM weather_warnings").all<{ id: string; valid_to_utc: string | null }>()).results.map((r) => [r.id, r.valid_to_utc]));
+    const stmts = rel.filter((w) => !known.has(w.id) || known.get(w.id) !== w.valid_to_utc).map((w) =>
+      env.DB.prepare(`INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)
+         ON CONFLICT(id) DO UPDATE SET heading_en=excluded.heading_en,heading_bm=excluded.heading_bm,text_en=excluded.text_en,text_bm=excluded.text_bm,
+         instruction_en=excluded.instruction_en,instruction_bm=excluded.instruction_bm,valid_from_utc=excluded.valid_from_utc,valid_to_utc=excluded.valid_to_utc,
+         issued_at_utc=excluded.issued_at_utc,is_active=1,updated_at_utc=excluded.updated_at_utc`)
         .bind(w.id, w.heading_en, w.heading_bm, w.text_en, w.text_bm, w.instruction_en, w.instruction_bm, w.valid_from_utc, w.valid_to_utc, w.issued_at_utc, nowIso));
     sum.warningsStored = stmts.length;
     stmts.push(env.DB.prepare("UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND valid_to_utc < ?").bind(nowIso, nowIso));
@@ -126,11 +134,18 @@ export async function activeWarningsFromDb(env: Env, nowIso: string): Promise<Wa
   const rows = (await env.DB.prepare(
     "SELECT * FROM weather_warnings WHERE valid_from_utc <= ? AND valid_to_utc >= ? ORDER BY issued_at_utc DESC",
   ).bind(nowIso, nowIso).all<Record<string, string | null>>()).results;
-  return rows.map((r) => {
+  // Rows stored under the previous id scheme (issued|title|valid_from) can coexist with their re-keyed twin until they
+  // expire: collapse identical content, keeping the latest end time.
+  const byContent = new Map<string, WarningRecord>();
+  for (const r of rows) {
     const rec: WarningRecord = { ...(r as unknown as WarningRecord), title_en: r.heading_en ?? null };
     rec.category = warningCategory(rec);
-    return rec;
-  }).filter((w) => isDisplayableWarning(w) && isActive(w, Date.parse(nowIso)));
+    if (!isDisplayableWarning(rec) || !isActive(rec, Date.parse(nowIso))) continue;
+    const key = `${rec.issued_at_utc ?? ""}|${rec.valid_from_utc ?? ""}|${rec.heading_en ?? ""}|${rec.text_en ?? ""}`;
+    const prev = byContent.get(key);
+    if (!prev || (rec.valid_to_utc ?? "") > (prev.valid_to_utc ?? "")) byContent.set(key, rec);
+  }
+  return [...byContent.values()];
 }
 
 /** Fail-open D1 persistence for NASA EONET v3 events (isolated so missing migration or upstream outage never breaks sync). */

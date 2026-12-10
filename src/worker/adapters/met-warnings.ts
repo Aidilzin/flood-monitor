@@ -6,7 +6,10 @@
  * Response: JSON array of
  *   { warning_issue: { issued, title_bm, title_en }, valid_from, valid_to,
  *     heading_en, text_en, instruction_en, heading_bm, text_bm, instruction_bm }
- * - No id field: we derive one from issued + title_en + valid_from.
+ * - No id field: we derive one from issued + title_en + valid_from + heading_en + text_en. The heading and text
+ *   carry the affected states/districts, so two warnings issued together for different areas stay distinct.
+ * - The feed can repeat a warning: seen live 2026-12-11, two rows identical except valid_to (02:00 vs 04:00 MYT),
+ *   i.e. MET extended it. Such rows share an id and are merged, keeping the latest valid_to.
  * - Timestamps are naive "YYYY-MM-DDTHH:mm:ss" in Malaysia time (UTC+8).
  * - The feed only holds the CURRENT set (4 records when probed). `valid_from`/`valid_to` and the
  *   instruction fields can be null (title "No Advisory"). Titles seen: "Thunderstorms Warning",
@@ -41,6 +44,16 @@ function fnv1a(s: string): string {
   return h.toString(16).padStart(8, "0");
 }
 
+/** Keep one record per id; a repeated warning keeps its latest end time (an extension, not a second warning). */
+export function dedupeWarnings(list: WarningRecord[]): WarningRecord[] {
+  const byId = new Map<string, WarningRecord>();
+  for (const w of list) {
+    const prev = byId.get(w.id);
+    if (!prev || (w.valid_to_utc ?? "") > (prev.valid_to_utc ?? "")) byId.set(w.id, w);
+  }
+  return [...byId.values()];
+}
+
 export function parseWarnings(json: unknown): WarningRecord[] {
   const arr = payloadSchema.parse(json);
   const out: WarningRecord[] = [];
@@ -51,7 +64,7 @@ export function parseWarnings(json: unknown): WarningRecord[] {
     const title = w.warning_issue.title_en ?? null;
     const from = naiveMytToUtcIso(w.valid_from);
     const rec: WarningRecord = {
-      id: fnv1a(`${w.warning_issue.issued ?? ""}|${title ?? ""}|${w.valid_from ?? ""}`),
+      id: fnv1a(`${w.warning_issue.issued ?? ""}|${title ?? ""}|${w.valid_from ?? ""}|${w.heading_en ?? ""}|${w.text_en ?? ""}`),
       title_en: title,
       heading_en: w.heading_en ?? null, heading_bm: w.heading_bm ?? null,
       text_en: w.text_en ?? null, text_bm: w.text_bm ?? null,
@@ -63,7 +76,7 @@ export function parseWarnings(json: unknown): WarningRecord[] {
     rec.category = warningCategory(rec);
     out.push(rec);
   }
-  return out;
+  return dedupeWarnings(out);
 }
 
 export function isRelevant(w: WarningRecord): boolean {
