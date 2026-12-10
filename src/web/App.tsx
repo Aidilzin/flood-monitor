@@ -11,7 +11,7 @@ import { ReportModal } from "./components/ReportModal";
 import { AreaBar, WarningChip } from "./components/TopLeft";
 import { UtilityRail } from "./components/UtilityRail";
 import { t, useLang } from "./i18n";
-import { areaBbox, areaOutline, areaKey, areaLabel, dist2, distKm, inArea, readArea, stateNear, ZONES, type Area, type Outlines, type StationFeature } from "./regions";
+import { areaBbox, areaOutline, areaKey, areaLabel, dist2, distKm, inArea, initialAllBbox, readArea, stateNear, ZONES, type Area, type Outlines, type StationFeature } from "./regions";
 import { useTheme } from "./theme";
 import type { Bundle, EonetEventItem, Feature, RadarData, RainfallStationProps, Selection, WindGridResult, WindPoint } from "./types";
 
@@ -97,7 +97,7 @@ export default function App() {
       left: 16,
       right: Math.min(w * 0.3, (rb ? w - rb.left : 60) + (phone ? 8 : 24)),
     };
-    map.current?.fitArea(areaBbox(stations, a), padding, animate);
+    map.current?.fitArea(a.kind === "all" ? initialAllBbox(w, h) : areaBbox(stations, a), padding, animate);
   }, [stations]);
 
   const fitted = useRef(false);
@@ -317,7 +317,8 @@ export default function App() {
       {/* Bottom HUD: compact 4-button dock on mobile; full status dock + Info/Report CTA on desktop */}
       <div ref={bottomRef} className={`hud-bottom pointer-events-none absolute z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between [&>*]:pointer-events-auto ${sheetOpen ? "max-md:hidden" : ""}`} style={{ left: edge.left, right: edge.right, bottom }}>
         {!reporting && (
-          <div className="dock-wrap md:w-auto md:max-w-[54rem] md:flex-1">
+          // Shrink-wraps its visible controls: with the severity pills hidden (fallback/empty), flex-1 left a long blank bar.
+          <div className="dock-wrap min-w-0 md:w-fit md:max-w-[min(54rem,calc(100vw-2rem))]">
             <Dock
               bundle={bundle}
               lang={lang}

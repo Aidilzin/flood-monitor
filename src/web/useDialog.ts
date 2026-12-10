@@ -7,11 +7,28 @@ function useLatest<T>(value: T) {
   return ref;
 }
 
+/*
+ * Return-focus target for the next dialog. Some openers cannot receive focus back: a search result
+ * unmounts with its popover, an Alerts-list row with its panel, and MapLibre markers / canvas
+ * features never take focus on click (MapLibre prevents it on mousedown). They name a stand-in here
+ * just before opening; it expires quickly so a stale target never leaks into an unrelated dialog.
+ */
+let returnTarget: { el: HTMLElement; at: number } | null = null;
+let restoring = false;
+export function setReturnFocus(el: HTMLElement | null | undefined) { returnTarget = el ? { el, at: performance.now() } : null; }
+/** True while a dialog is handing focus back, so onFocus handlers (e.g. search's open-on-focus) can ignore it. */
+export const isRestoringFocus = () => restoring;
+/** The first candidate that is attached and rendered (desktop and mobile variants of a control coexist in the DOM). */
+export const firstVisible = (...els: (HTMLElement | null | undefined)[]) => els.find((e) => e && e.isConnected && e.getClientRects().length > 0) ?? null;
+const usable = (el: HTMLElement | null | undefined): el is HTMLElement => !!el && el !== document.body && el.isConnected && el.getClientRects().length > 0;
+
 /** Non-modal sheet behaviour: focus moves in on open, Escape always closes cleanly, focus returns to the opener on close. */
 export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => void, active = true) {
   const close = useLatest(onClose);
   useEffect(() => {
     if (!active) return;
+    const named = returnTarget && performance.now() - returnTarget.at < 1500 ? returnTarget.el : null;
+    returnTarget = null;
     const opener = document.activeElement as HTMLElement | null;
     const el = ref.current;
     el?.querySelector<HTMLElement>("h2, [data-autofocus]")?.focus({ preventScroll: true });
@@ -24,7 +41,11 @@ export function useDialog(ref: RefObject<HTMLElement | null>, onClose: () => voi
     document.addEventListener("keydown", key);
     return () => {
       document.removeEventListener("keydown", key);
-      if (opener && document.contains(opener)) opener.focus({ preventScroll: true });
+      // An explicitly named target wins (it was set by the very click that opened us); otherwise the opener.
+      const target = usable(named) ? named : usable(opener) && !el?.contains(opener) ? opener : null;
+      if (!target) return;
+      restoring = true;
+      try { target.focus({ preventScroll: true }); } finally { restoring = false; }
     };
   }, [active, ref, close]);
 }

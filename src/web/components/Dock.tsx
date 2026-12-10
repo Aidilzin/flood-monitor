@@ -1,17 +1,21 @@
 import { AlertTriangle, Bell, Clock, CloudFog, Compass, Info, Layers, Plus, Satellite, Wind, X } from "lucide-react";
+import { useEffect, useRef } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
 import type { Bundle, EonetEventItem, Feature, RadarData, RainfallStationProps } from "../types";
-import { useDismiss } from "../useDialog";
+import { firstVisible, setReturnFocus, useDismiss } from "../useDialog";
 import { RadarBar } from "./RadarBar";
 
 export type Severity = "DANGER" | "WARNING" | "ALERT";
 export type DockPanel = "none" | "alerts" | "layers";
 
+// Count numerals are 13px: pull the status hue 25% toward the theme ink (darker in light, lighter in dark) so
+// orange/amber clear APCA Lc 75 on the glass dock as well as WCAG AA; the dot keeps the pure status colour.
+const ink = (c: string) => `color-mix(in srgb, ${c} 75%, var(--fui-ink))`;
 const SEV: { k: Severity; key: "danger" | "warningSev" | "alert"; dot: string; text: string }[] = [
-  { k: "DANGER", key: "danger", dot: "var(--dot-danger)", text: "var(--st-danger)" },
-  { k: "WARNING", key: "warningSev", dot: "var(--dot-warning)", text: "var(--st-warning)" },
-  { k: "ALERT", key: "alert", dot: "var(--dot-alert)", text: "var(--st-alert)" },
+  { k: "DANGER", key: "danger", dot: "var(--dot-danger)", text: ink("var(--st-danger)") },
+  { k: "WARNING", key: "warningSev", dot: "var(--dot-warning)", text: ink("var(--st-warning)") },
+  { k: "ALERT", key: "alert", dot: "var(--dot-alert)", text: ink("var(--st-alert)") },
 ];
 export interface Attention { id: string; name: string; district: string | null; status: Severity; level: number | null; distKm?: number }
 
@@ -82,6 +86,13 @@ function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange
 /** Bottom status & navigation dock: compact 4-button thumb bar on mobile; severity quick-jumps, dedicated Alerts feed, Forecast, Radar & unified Layers (including NASA GIBS) on desktop. */
 export function Dock(p: Props) {
   useDismiss(p.activePanel !== "none", () => p.onPanel("none"), "dock-panel");
+  // The panels are role="dialog": move focus into them on open (after useDismiss above has recorded the opener,
+  // so Escape still hands focus back to the Alerts/Layers button).
+  const panelHeading = useRef<HTMLHeadingElement>(null);
+  useEffect(() => { if (p.activePanel !== "none") panelHeading.current?.focus({ preventScroll: true }); }, [p.activePanel]);
+  const alertsBtnMobile = useRef<HTMLButtonElement>(null), alertsBtnDesktop = useRef<HTMLButtonElement>(null);
+  /** Rows inside the Alerts panel unmount with it, so the drawer they open returns focus to the Alerts button. */
+  const fromAlerts = () => setReturnFocus(firstVisible(alertsBtnMobile.current, alertsBtnDesktop.current));
   const m = p.bundle?.meta, c = m?.counts;
   const age = dataAge(m?.jps_last_sync_utc);
   const natTotal = p.national.DANGER + p.national.WARNING + p.national.ALERT;
@@ -98,7 +109,7 @@ export function Dock(p: Props) {
   };
 
   return (
-    <div className="relative flex w-full flex-col gap-1.5">
+    <div className="relative flex w-full flex-col gap-1.5 md:w-fit md:max-w-full md:items-start">
       {/* Only a real, old sync timestamp is "stale"; no timestamp yet (loading) has no age to report. */}
       {age.level === "stale" && Number.isFinite(age.min) && !p.bundle?.fallbackMode && (
         <p role="status" className="dock-stale glass r-dock flex items-start gap-2 px-3 py-2 text-xs font-medium leading-snug">
@@ -123,14 +134,14 @@ export function Dock(p: Props) {
           style={{ background: "var(--glass-bg-solid)" }}
         >
           <div className="flex items-center justify-between gap-2">
-            <h2 className="text-sm font-semibold">{t(p.lang, "alertsBtn")} · {p.regionLabel}</h2>
+            <h2 ref={panelHeading} tabIndex={-1} className="text-sm font-semibold outline-none">{t(p.lang, "alertsBtn")} · {p.regionLabel}</h2>
             <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeAlerts")}><X size={16} aria-hidden /></button>
           </div>
 
           {/* Mobile severity quick-jump row inside Alerts */}
           <div className="mt-2 grid grid-cols-3 gap-1.5 md:hidden">
             {SEV.map((s) => (
-              <button key={s.k} type="button" className="sev justify-center !min-h-10 !px-2 text-xs" disabled={p.counts[s.k] === 0} onClick={() => { p.onJump(s.k); p.onPanel("none"); }}>
+              <button key={s.k} type="button" className="sev justify-center !min-h-10 !px-2 text-xs" disabled={p.counts[s.k] === 0} onClick={() => { fromAlerts(); p.onJump(s.k); p.onPanel("none"); }}>
                 <span className="sev-dot" data-k={s.k} style={{ ["--dot" as string]: s.dot }} aria-hidden />
                 <span className="num" style={{ color: s.text }}>{p.counts[s.k]}</span>
                 <span>{t(p.lang, s.key)}</span>
@@ -145,7 +156,7 @@ export function Dock(p: Props) {
                 const k = SEV.find((x) => x.k === a.status)!;
                 return (
                   <li key={a.id}>
-                    <button type="button" className="btn w-full !items-start !justify-start gap-2.5 !px-1 py-2 text-left" onClick={() => { p.onPick(a.id); p.onPanel("none"); }}>
+                    <button type="button" className="btn w-full !items-start !justify-start gap-2.5 !px-1 py-2 text-left" onClick={() => { fromAlerts(); p.onPick(a.id); p.onPanel("none"); }}>
                       <span className="sev-dot mt-1" data-k={a.status} style={{ ["--dot" as string]: k.dot }} aria-hidden />
                       <span className="min-w-0 flex-1 whitespace-normal">
                         <span className="line-clamp-2 block text-sm font-semibold">{a.name}</span>
@@ -169,7 +180,7 @@ export function Dock(p: Props) {
               <ul className="mt-1 divide-y divide-[var(--fui-border)]">
                 {p.heavyRain.map((rf) => (
                   <li key={rf.properties.id}>
-                    <button type="button" className="btn w-full !justify-between gap-2 !px-1 py-2 text-left text-xs" onClick={() => { p.onPickRainfall(rf); p.onPanel("none"); }}>
+                    <button type="button" className="btn w-full !justify-between gap-2 !px-1 py-2 text-left text-xs" onClick={() => { fromAlerts(); p.onPickRainfall(rf); p.onPanel("none"); }}>
                       <span className="min-w-0 truncate font-semibold">{rf.properties.name}</span>
                       <span className="mono shrink-0 text-[var(--fui-signal-active)]">{rf.properties.rain1h?.toFixed(1)} mm/h</span>
                     </button>
@@ -186,7 +197,7 @@ export function Dock(p: Props) {
               <ul className="mt-1 divide-y divide-[var(--fui-border)]">
                 {p.eonetEvents.map((ev) => (
                   <li key={ev.id}>
-                    <button type="button" className="btn w-full !items-start !justify-start gap-2 !px-1 py-2 text-left" onClick={() => { p.onPickEonet(ev); p.onPanel("none"); }}>
+                    <button type="button" className="btn w-full !items-start !justify-start gap-2 !px-1 py-2 text-left" onClick={() => { fromAlerts(); p.onPickEonet(ev); p.onPanel("none"); }}>
                       <span className="mt-1.5 inline-block h-2.5 w-2.5 shrink-0 rotate-45 rounded-[2px]" style={{ background: ev.category === "severeStorms" ? "var(--wx)" : "var(--eonet)" }} aria-hidden />
                       <span className="min-w-0 flex-1 whitespace-normal">
                         <span className="block text-xs font-semibold">{ev.title}</span>
@@ -213,7 +224,7 @@ export function Dock(p: Props) {
           style={{ background: "var(--glass-bg-solid)" }}
         >
           <div className="flex items-center justify-between">
-            <h2 className="text-sm font-semibold">{t(p.lang, "layersBtn")}</h2>
+            <h2 ref={panelHeading} tabIndex={-1} className="text-sm font-semibold outline-none">{t(p.lang, "layersBtn")}</h2>
             <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeFilters")}><X size={16} aria-hidden /></button>
           </div>
 
@@ -269,7 +280,7 @@ export function Dock(p: Props) {
       <section aria-label={t(p.lang, "alertsIn")} id="alerts" tabIndex={-1} className="glass r-dock outline-none">
         {/* Mobile compact bar (<=15% sticky height cap) */}
         <div className="grid grid-cols-4 gap-1 p-1 md:hidden">
-          <button type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
+          <button ref={alertsBtnMobile} type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
             <span className="relative">
               {p.counts.DANGER > 0 ? <AlertTriangle size={18} style={{ color: "var(--st-danger)" }} aria-hidden /> : <Bell size={18} aria-hidden />}
               {alertBadgeCount > 0 && <span className="mono absolute -right-2.5 -top-1 text-[10px] font-bold text-[var(--st-danger)]">{alertBadgeCount}</span>}
@@ -326,7 +337,7 @@ export function Dock(p: Props) {
           <span className="mx-0.5 h-5 w-px bg-[var(--fui-border-strong)]" aria-hidden />
 
           <div className="dock-actions flex items-center gap-1.5">
-            <button type="button" data-popover="dock-panel" className="btn" aria-pressed={p.activePanel === "alerts"} aria-expanded={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
+            <button ref={alertsBtnDesktop} type="button" data-popover="dock-panel" className="btn" aria-pressed={p.activePanel === "alerts"} aria-expanded={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
               <Bell size={16} aria-hidden />
               {t(p.lang, "alertsBtn")}
               {alertBadgeCount > 0 && <span className="mono text-xs text-[var(--fui-signal-active)]">({alertBadgeCount})</span>}

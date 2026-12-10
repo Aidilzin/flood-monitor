@@ -56,6 +56,23 @@ export function readArea(raw: string | null): Area {
 
 /** West, south, east, north. Whole of Malaysia, used before data arrives and for "All". */
 export const MALAYSIA_BBOX: [number, number, number, number] = [99.6, 0.85, 119.3, 7.4];
+/** Peninsular Malaysia (Perlis to Johor, Penang to the east coast). */
+export const PENINSULA_BBOX: [number, number, number, number] = [99.6, 1.25, 104.5, 6.75];
+/**
+ * "All Malaysia" camera box. Malaysia is ~3x wider than tall, so on a narrow viewport fitting all of it
+ * leaves the Peninsula (where most gauges and people are) squeezed into the left ~80 px over a view of
+ * China and the sea. Narrow screens frame the Peninsula; Sabah & Sarawak stay one tap away (region picker,
+ * Alerts list, severity cycling) and the counts remain national.
+ */
+export const NARROW_MAX_W = 640;
+/** Phones held sideways (e.g. 667×375) are wide but short: the full-country box leaves the Peninsula in a corner too. */
+export const SHORT_MAX_H = 500;
+export function initialAllBbox(
+  width = typeof innerWidth === "number" ? innerWidth : 1280,
+  height = typeof innerHeight === "number" ? innerHeight : 800,
+): [number, number, number, number] {
+  return width < NARROW_MAX_W || height < SHORT_MAX_H ? PENINSULA_BBOX : MALAYSIA_BBOX;
+}
 const inMalaysia = (c: number[]) => c[0]! > 94 && c[0]! < 124 && c[1]! > -2 && c[1]! < 11;
 export function areaBbox(stations: StationFeature[], a: Area): [number, number, number, number] {
   if (a.kind === "all") return MALAYSIA_BBOX;

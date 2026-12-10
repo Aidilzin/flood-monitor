@@ -2,7 +2,8 @@ import * as maplibregl from "maplibre-gl";
 import workerUrl from "maplibre-gl/dist/maplibre-gl-worker.mjs?url";
 import { useEffect, useImperativeHandle, useRef, useState, type Ref } from "react";
 import { GIBS_LAYERS } from "../../shared/constants";
-import { MALAYSIA_BBOX } from "../regions";
+import { initialAllBbox } from "../regions";
+import { setReturnFocus } from "../useDialog";
 import { BASEMAP, type Theme } from "../theme";
 import type { Bundle, ClusterProps, EonetEventItem, RadarData, Selection, WindGridResult, WindPoint } from "../types";
 
@@ -232,7 +233,7 @@ export function MapView({
     for (const [id, f] of want) {
       if (clusterMk.current.has(id)) continue;
       const el = clusterElement(f.properties, id === sid); el.style.zIndex = "3";
-      el.addEventListener("click", (ev) => { ev.stopPropagation(); onSelectRef.current({ kind: "cluster", props: f.properties, coords: f.geometry.coordinates }); });
+      el.addEventListener("click", (ev) => { ev.stopPropagation(); setReturnFocus(el); onSelectRef.current({ kind: "cluster", props: f.properties, coords: f.geometry.coordinates }); });
       clusterMk.current.set(id, { el, m: new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map), sig: sig(f.properties) });
     }
 
@@ -243,7 +244,7 @@ export function MapView({
     for (const [id, ev] of wantEonet) {
       if (eonetMk.current.has(id)) continue;
       const el = eonetElement(ev, id === sid); el.style.zIndex = "4";
-      el.addEventListener("click", (e) => { e.stopPropagation(); onSelectRef.current({ kind: "eonet", props: ev }); });
+      el.addEventListener("click", (e) => { e.stopPropagation(); setReturnFocus(el); onSelectRef.current({ kind: "eonet", props: ev }); });
       eonetMk.current.set(id, { el, m: new maplibregl.Marker({ element: el }).setLngLat([ev.lng, ev.lat]).addTo(map), sig: eonetSig(ev) });
     }
 
@@ -429,7 +430,7 @@ export function MapView({
       map.on("click", layer, (e: maplibregl.MapLayerMouseEvent) => {
         const id = e.features?.[0]?.properties?.id;
         const f = latest.current.bundle?.stations.features.find((x) => x.properties.id === id);
-        if (f) { onStation(); onSelectRef.current({ kind: "station", props: f.properties, coords: f.geometry.coordinates }); }
+        if (f) { onStation(); setReturnFocus(map.getCanvas()); onSelectRef.current({ kind: "station", props: f.properties, coords: f.geometry.coordinates }); }
       });
       map.on("mousemove", layer, (e: maplibregl.MapLayerMouseEvent) => {
         if ((e.originalEvent as PointerEvent)?.pointerType === "touch") return;
@@ -452,7 +453,7 @@ export function MapView({
     map.on("click", "rf-stations", (e: maplibregl.MapLayerMouseEvent) => {
       const id = e.features?.[0]?.properties?.id;
       const f = latest.current.bundle?.rainfallStations?.features.find((x) => x.properties.id === id);
-      if (f) { onStation(); onSelectRef.current({ kind: "rainfall", props: f.properties, coords: f.geometry.coordinates }); }
+      if (f) { onStation(); setReturnFocus(map.getCanvas()); onSelectRef.current({ kind: "rainfall", props: f.properties, coords: f.geometry.coordinates }); }
     });
     map.on("mousemove", "rf-stations", (e: maplibregl.MapLayerMouseEvent) => {
       if ((e.originalEvent as PointerEvent)?.pointerType === "touch") return;
@@ -476,7 +477,7 @@ export function MapView({
     const map = new maplibregl.Map({
       container: box.current!,
       style: BASEMAP[latest.current.theme],
-      bounds: MALAYSIA_BBOX, fitBoundsOptions: { padding: 24 },
+      bounds: initialAllBbox(), fitBoundsOptions: { padding: 24 },
       attributionControl: false,
       pixelRatio: Math.min(window.devicePixelRatio || 1, 2),
     });

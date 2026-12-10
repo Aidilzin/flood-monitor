@@ -5,7 +5,7 @@ import { t, type Lang } from "../i18n";
 import { metStateKey, parseMetText } from "../metText";
 import { areaLabel, stateLabel, ZONE_IDS, ZONE_LABEL, ZONES, zoneOf, type Area, type StationFeature, type ZoneId } from "../regions";
 import type { EonetEventItem, Feature, RainfallStationProps, WarningItem } from "../types";
-import { useDismiss } from "../useDialog";
+import { firstVisible, isRestoringFocus, setReturnFocus, useDismiss } from "../useDialog";
 import type { Severity } from "./Dock";
 import { Emergency } from "./Emergency";
 
@@ -18,6 +18,20 @@ export type SearchResult =
   | { kind: "station"; feature: StationFeature }
   | { kind: "rainfall"; feature: Feature<RainfallStationProps> }
   | { kind: "eonet"; event: EonetEventItem };
+
+/** "District, State" for a gauge (JPS names repeat the river prefix, so the place is what tells same-river gauges apart). */
+const placeOf = (district: string | null | undefined, state: string | null | undefined, lang: Lang) =>
+  [district, state ? stateLabel(state, lang) : null].filter(Boolean).join(", ");
+
+/** Two-line name (full name in the accessible label) with the place underneath. */
+function ResultName({ name, place }: { name: string; place: string }) {
+  return (
+    <span className="min-w-0 flex-1">
+      <span className="line-clamp-2 font-semibold" title={name}>{name}</span>
+      {place && <span className="block truncate text-[11px] font-normal text-[var(--fui-ink-muted)]">{place}</span>}
+    </span>
+  );
+}
 
 /** Brand + instant Search + area picker (zones & full state dropdown). */
 export function AreaBar({
@@ -52,12 +66,14 @@ export function AreaBar({
   // useDismiss returns focus to the search input on Escape; that programmatic focus must not re-open the popover.
   const searchDismissedAt = useRef(0);
   useDismiss(searchOpen, () => { searchDismissedAt.current = performance.now(); setSearchOpen(false); }, "search");
-  const openSearchOnFocus = () => { if (performance.now() - searchDismissedAt.current > 250) setSearchOpen(true); };
+  // Focus handed back by a closing drawer must not re-open the popover either.
+  const openSearchOnFocus = () => { if (!isRestoringFocus() && performance.now() - searchDismissedAt.current > 250) setSearchOpen(true); };
 
   const active = area.kind === "all" ? "all" : area.kind === "zone" ? area.id : "states";
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const scroller = useRef<HTMLDivElement>(null);
   const searchInput = useRef<HTMLInputElement>(null);
+  const searchTrigger = useRef<HTMLButtonElement>(null), desktopInput = useRef<HTMLInputElement>(null);
   const [thumb, setThumb] = useState({ x: 0, w: 0 });
   const [fade, setFade] = useState({ l: false, r: false });
 
@@ -116,6 +132,9 @@ export function AreaBar({
   }, [query, lang, stations, rainfallStations, eonetEvents]);
 
   function selectResult(r: SearchResult) {
+    // The result button unmounts with the popover: the drawer it opens returns focus to the search box
+    // (desktop input, or the mobile search button whose input lives inside the closed popover).
+    if (r.kind === "station" || r.kind === "rainfall" || r.kind === "eonet") setReturnFocus(firstVisible(desktopInput.current, searchTrigger.current));
     setSearchOpen(false);
     setQuery("");
     if (r.kind === "zone") onArea({ kind: "zone", id: r.zone });
@@ -159,6 +178,7 @@ export function AreaBar({
         {/* Instant Search Trigger (mobile) / Input (desktop) */}
         <div data-popover="search" className="flex items-center">
           <button
+            ref={searchTrigger}
             type="button"
             className="tap-coarse inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-elevated)] md:hidden"
             aria-label={t(lang, "searchLabel")}
@@ -170,6 +190,7 @@ export function AreaBar({
           <div className="hidden h-8 items-center rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2 md:flex">
             <Search size={13} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
             <input
+              ref={desktopInput}
               type="search"
               value={query}
               onFocus={openSearchOnFocus}
@@ -245,9 +266,9 @@ export function AreaBar({
                     if (r.kind !== "station") return null;
                     const p = r.feature.properties;
                     return (
-                      <button key={p.id} type="button" className="btn w-full !justify-between gap-2 text-left text-xs" onClick={() => selectResult(r)}>
-                        <span className="min-w-0 truncate font-semibold">{p.name}</span>
-                        <span className="mono shrink-0 text-[11px] text-[var(--fui-ink-muted)]">{p.level != null ? `${p.level.toFixed(2)} m` : p.status}</span>
+                      <button key={p.id} type="button" className="btn w-full !items-start !justify-between gap-2 !whitespace-normal !py-1.5 text-left text-xs" onClick={() => selectResult(r)}>
+                        <ResultName name={p.name} place={placeOf(p.district, p.state, lang)} />
+                        <span className="mono mt-px shrink-0 text-[11px] text-[var(--fui-ink-muted)]">{p.level != null ? `${p.level.toFixed(2)} m` : p.status}</span>
                       </button>
                     );
                   })}
@@ -260,9 +281,9 @@ export function AreaBar({
                     if (r.kind !== "rainfall") return null;
                     const p = r.feature.properties;
                     return (
-                      <button key={p.id} type="button" className="btn w-full !justify-between gap-2 text-left text-xs" onClick={() => selectResult(r)}>
-                        <span className="min-w-0 truncate font-semibold">{p.name}</span>
-                        <span className="mono shrink-0 text-[11px] text-[var(--fui-signal-active)]">{p.rain1h != null ? `${p.rain1h.toFixed(1)} mm/h` : "—"}</span>
+                      <button key={p.id} type="button" className="btn w-full !items-start !justify-between gap-2 !whitespace-normal !py-1.5 text-left text-xs" onClick={() => selectResult(r)}>
+                        <ResultName name={p.name} place={placeOf(p.district, p.state, lang)} />
+                        <span className="mono mt-px shrink-0 text-[11px] text-[var(--fui-signal-active)]">{p.rain1h != null ? `${p.rain1h.toFixed(1)} mm/h` : "—"}</span>
                       </button>
                     );
                   })}
