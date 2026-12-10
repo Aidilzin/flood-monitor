@@ -49,7 +49,10 @@ export function AreaBar({
   const [searchOpen, setSearchOpen] = useState(false);
   const [query, setQuery] = useState("");
   useDismiss(open, () => setOpen(false), "states");
-  useDismiss(searchOpen, () => setSearchOpen(false), "search");
+  // useDismiss returns focus to the search input on Escape; that programmatic focus must not re-open the popover.
+  const searchDismissedAt = useRef(0);
+  useDismiss(searchOpen, () => { searchDismissedAt.current = performance.now(); setSearchOpen(false); }, "search");
+  const openSearchOnFocus = () => { if (performance.now() - searchDismissedAt.current > 250) setSearchOpen(true); };
 
   const active = area.kind === "all" ? "all" : area.kind === "zone" ? area.id : "states";
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
@@ -129,10 +132,12 @@ export function AreaBar({
 
   return (
     <div className="relative max-w-full">
-      <div className="glass r-dock flex w-fit max-w-full items-center gap-1 p-1 md:gap-1.5 md:p-1.5">
+      {/* relative z-20: anchors the search popover, and lifts the island's own stacking context (backdrop-filter) above the banners below it. */}
+      <div className="glass r-dock relative z-20 flex w-fit max-w-full items-center gap-1 p-1 md:gap-1.5 md:p-1.5">
         <h1 className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md md:h-7 md:w-7 md:rounded-lg" style={{ background: "var(--cta-bg)", color: "var(--cta-ink)" }} aria-hidden><Waves size={14} className="md:h-4 md:w-4" /></span>
-          <span className="text-[13px] font-bold tracking-wide md:text-sm">{t(lang, "brand")}</span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-md md:h-7 md:w-7 md:rounded-lg" style={{ background: "var(--fui-elevated)", color: "var(--fui-ink)" }} aria-hidden><Waves size={14} className="md:h-4 md:w-4" /></span>
+          {/* Wordmark is visually hidden below 640px so the region label fits at 320px; it stays the heading's accessible name. */}
+          <span className="sr-only text-[13px] font-bold tracking-wide sm:not-sr-only md:text-sm">{t(lang, "brand")}</span>
         </h1>
 
         <span className="h-4 w-px shrink-0 bg-[var(--fui-border-strong)]" aria-hidden />
@@ -144,7 +149,7 @@ export function AreaBar({
           aria-expanded={open}
           aria-label={t(lang, "region")}
           onClick={() => { setOpen(!open); setSearchOpen(false); }}
-          className="inline-flex h-8 min-w-0 max-w-[10.5rem] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2.5 text-xs font-semibold text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-border)] md:hidden"
+          className="tap-coarse inline-flex h-8 min-w-0 max-w-[10.5rem] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2.5 text-xs font-semibold text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-border)] lg:hidden"
         >
           <MapPin size={13} className="shrink-0 text-[var(--fui-signal-active)]" aria-hidden />
           <span className="truncate">{areaLabel(area, lang)}</span>
@@ -152,10 +157,10 @@ export function AreaBar({
         </button>
 
         {/* Instant Search Trigger (mobile) / Input (desktop) */}
-        <div data-popover="search" className="relative flex items-center">
+        <div data-popover="search" className="flex items-center">
           <button
             type="button"
-            className="inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-elevated)] md:hidden"
+            className="tap-coarse inline-flex h-8 w-8 cursor-pointer items-center justify-center rounded-lg text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-elevated)] md:hidden"
             aria-label={t(lang, "searchLabel")}
             aria-expanded={searchOpen}
             onClick={() => { setSearchOpen(!searchOpen); setOpen(false); setTimeout(() => searchInput.current?.focus(), 20); }}
@@ -167,11 +172,16 @@ export function AreaBar({
             <input
               type="search"
               value={query}
-              onFocus={() => setSearchOpen(true)}
+              onFocus={openSearchOnFocus}
+              onClick={() => setSearchOpen(true)}
+              onKeyDown={(e) => {
+                // Escape closes the popover; it must not also trigger type=search's native clear (whose onChange re-opened it).
+                if (e.key === "Escape" && searchOpen) { e.preventDefault(); searchDismissedAt.current = performance.now(); setSearchOpen(false); }
+              }}
               onChange={(e) => { setQuery(e.target.value); setSearchOpen(true); }}
               placeholder={t(lang, "searchPlaceholder")}
               aria-label={t(lang, "searchLabel")}
-              className="h-full w-36 bg-transparent px-1.5 text-xs text-[var(--fui-ink)] placeholder:text-[var(--fui-ink-muted)] focus:outline-none lg:w-44"
+              className="h-full w-48 bg-transparent px-1.5 text-xs text-[var(--fui-ink)] placeholder:text-[var(--fui-ink-muted)] focus:outline-none"
             />
             {query && (
               <button type="button" onClick={() => setQuery("")} aria-label={t(lang, "clearSearch")} className="p-0.5 text-[var(--fui-ink-muted)] hover:text-[var(--fui-ink)]">
@@ -179,22 +189,9 @@ export function AreaBar({
               </button>
             )}
           </div>
-        </div>
 
-        {/* Desktop Region / State Segmented Selector */}
-        <div ref={scroller} className="seg-scroll hidden min-w-0 md:block" style={{ WebkitMaskImage: mask, maskImage: mask }}>
-          <nav aria-label={t(lang, "region")} className="seg">
-            <span className="seg-thumb" style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} aria-hidden />
-            {chip("all", t(lang, "areaAll"), () => onArea({ kind: "all" }))}
-            {ZONE_IDS.map((z) => chip(z, ZONE_LABEL[z][lang], () => onArea({ kind: "zone", id: z })))}
-            <button ref={(el) => { refs.current.states = el; }} type="button" data-popover="states" aria-pressed={active === "states"} aria-expanded={open} onClick={() => { setOpen(!open); setSearchOpen(false); }} className="seg-btn inline-flex items-center gap-1">
-              {area.kind === "state" ? stateLabel(area.state, lang) : t(lang, "statesBtn")}<ChevronDown size={13} aria-hidden />
-            </button>
-          </nav>
-        </div>
-      </div>
-
-      {/* Search Results Popover (Desktop & Mobile) */}
+      {/* Search Results Popover (Desktop & Mobile). DOM-adjacent to the input so Tab order matches the
+          visual order; anchored to the island (relative) so its geometry is unchanged. */}
       {searchOpen && (
         <div
           data-popover="search"
@@ -288,6 +285,20 @@ export function AreaBar({
           )}
         </div>
       )}
+        </div>
+
+        {/* Region / State Segmented Selector (lg+; below that the compact dropdown avoids a clipped strip) */}
+        <div ref={scroller} className="seg-scroll hidden min-w-0 lg:block" style={{ WebkitMaskImage: mask, maskImage: mask }}>
+          <nav aria-label={t(lang, "region")} className="seg">
+            <span className="seg-thumb" style={{ width: thumb.w, transform: `translateX(${thumb.x}px)` }} aria-hidden />
+            {chip("all", t(lang, "areaAll"), () => onArea({ kind: "all" }))}
+            {ZONE_IDS.map((z) => chip(z, ZONE_LABEL[z][lang], () => onArea({ kind: "zone", id: z })))}
+            <button ref={(el) => { refs.current.states = el; }} type="button" data-popover="states" aria-pressed={active === "states"} aria-expanded={open} onClick={() => { setOpen(!open); setSearchOpen(false); }} className="seg-btn inline-flex items-center gap-1">
+              {area.kind === "state" ? stateLabel(area.state, lang) : t(lang, "statesBtn")}<ChevronDown size={13} aria-hidden />
+            </button>
+          </nav>
+        </div>
+      </div>
 
       {/* Region & States Popover */}
       {open && (

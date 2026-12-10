@@ -13,8 +13,9 @@ export function UtilityRail({ map, lang, onLang, theme, onTheme, onError, onLoca
   };
   return (
     <div className="utility-rail glass r-dock flex flex-col items-center gap-0.5 p-1" role="toolbar" aria-label={t(lang, "mapControls")} aria-orientation="vertical">
-      <button type="button" onClick={onLang} className="btn rail-btn num !gap-0 text-[11px] font-bold tracking-tight" title={t(lang, "langTitle")}>
-        <span className="rounded-md bg-[var(--seg-active)] px-1.5 py-0.5 leading-none text-[var(--seg-active-ink)]">
+      <button type="button" onClick={onLang} className="btn rail-btn num !gap-0 text-xs font-bold tracking-tight" title={t(lang, "langTitle")}>
+        {/* Plain label, same weight as the other rail icons: the ink-solid fill is reserved for the one primary CTA. */}
+        <span className="leading-none text-[var(--fui-ink)]">
           {lang.toUpperCase()}
         </span>
         <span className="sr-only"> — {lang === "en" ? "Tukar bahasa kepada Bahasa Malaysia" : "Switch language to English"}</span>

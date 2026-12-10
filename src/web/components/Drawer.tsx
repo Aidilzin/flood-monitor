@@ -256,7 +256,7 @@ function StationPanel({ p, coords, lang, ageLevel }: { p: StationProps; coords: 
           </dl>
           <h3 className="lbl mt-5">{t(lang, "last6h")}</h3>
           {hist === null ? <p className="text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
-            : hist === "error" ? <p className="flex items-center gap-2 text-xs text-[var(--fui-ink-muted)]">{t(lang, "historyError")}<button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "tryAgain")}</button></p>
+            : hist === "error" ? <p className="flex items-center gap-2 text-xs text-[var(--fui-ink-muted)]">{t(lang, "historyError")}<button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "retryHistory")}</button></p>
             : hist.length >= 2 ? <InlineSparkline data={hist.map((h) => h.v)} label={t(lang, "waterLevel")} unit=" m" height={76} />
             : <p className="text-xs leading-snug text-[var(--fui-ink-muted)]">{hist.length ? t(lang, "oneReading") : ["SELANGOR", "KUALA LUMPUR", "PUTRAJAYA"].includes(p.state.toUpperCase()) ? t(lang, "noReadings6h") : t(lang, "historyScope")}</p>}
 

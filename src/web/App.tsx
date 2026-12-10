@@ -303,9 +303,9 @@ export default function App() {
           areaStates={areaStates}
           onSelectState={(state) => chooseArea({ kind: "state", state })}
         />
-        {bundle?.fallbackMode && <Banner lang={lang} message={t(lang, "fallbackNotice")} onRetry={() => void load(true)} />}
-        {loadErr && <Banner lang={lang} message={t(lang, "refreshError")} onRetry={() => void load(true)} />}
-        {radarErr && <Banner lang={lang} message={t(lang, radarErr === "busy" ? "radarBusy" : "radarError")} onRetry={() => { setRadarErr(null); setRadarLoaded([]); setRadar(null); setRadarOn(true); }} />}
+        {bundle?.fallbackMode && <Banner lang={lang} message={t(lang, "fallbackNotice")} retryLabel={t(lang, "retryGauges")} onRetry={() => load(true)} />}
+        {loadErr && <Banner lang={lang} message={t(lang, "refreshError")} retryLabel={t(lang, "retryReadings")} onRetry={() => load(true)} />}
+        {radarErr && <Banner lang={lang} message={t(lang, radarErr === "busy" ? "radarBusy" : "radarError")} retryLabel={t(lang, "retryRadar")} onRetry={() => { setRadarErr(null); setRadarLoaded([]); setRadar(null); setRadarOn(true); }} />}
         {notice && <p role="status" className="fade glass r-dock px-3 py-2 text-xs font-medium">{notice}</p>}
       </div>
 

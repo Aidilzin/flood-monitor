@@ -6,7 +6,6 @@ Registry items copied verbatim (no runtime dependencies, no external hosts):
 |---|---|
 | `style-fui-tactical` | `fui-tactical.css` (tokens.css) |
 | `motif-hud-corner-brackets` | `hud-corner-brackets.tsx` |
-| `motif-status-beacon-pill` | `status-beacon-pill.tsx` |
 | `telemetry-inline-sparkline` | `inline-sparkline.tsx` |
 | `telemetry-diff-delta-pill` | `diff-delta-pill.tsx` |
 

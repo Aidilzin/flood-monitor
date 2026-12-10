@@ -1,4 +1,4 @@
-import { AlertTriangle, Bell, Clock, CloudFog, CloudRain, Compass, Layers, Plus, Satellite, Wind, X } from "lucide-react";
+import { AlertTriangle, Bell, Clock, CloudFog, Compass, Info, Layers, Plus, Satellite, Wind, X } from "lucide-react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
 import type { Bundle, EonetEventItem, Feature, RadarData, RainfallStationProps } from "../types";
@@ -88,6 +88,8 @@ export function Dock(p: Props) {
   const regTotal = p.counts.DANGER + p.counts.WARNING + p.counts.ALERT;
   const alertBadgeCount = regTotal + p.eonetEvents.length + (p.bundle?.warnings.length ?? 0);
   const ageStr = ageText(age.min, p.lang);
+  /** A valid snapshot with zero gauges is an empty state, not an all-clear. */
+  const noGauges = !!m && !p.bundle?.fallbackMode && (p.bundle?.stations.features.length ?? 0) === 0;
   const activeOverlays = (p.radarOn ? 1 : 0) + (p.gibsPrecip ? 1 : 0) + (p.gibsFlood ? 1 : 0) + (p.showWind ? 1 : 0) + (p.showRainfall ? 1 : 0);
 
   const togglePanel = (target: DockPanel) => {
@@ -97,10 +99,17 @@ export function Dock(p: Props) {
 
   return (
     <div className="relative flex w-full flex-col gap-1.5">
-      {age.level === "stale" && !p.bundle?.fallbackMode && (
+      {/* Only a real, old sync timestamp is "stale"; no timestamp yet (loading) has no age to report. */}
+      {age.level === "stale" && Number.isFinite(age.min) && !p.bundle?.fallbackMode && (
         <p role="status" className="dock-stale glass r-dock flex items-start gap-2 px-3 py-2 text-xs font-medium leading-snug">
           <Clock size={15} className="mt-0.5 shrink-0" aria-hidden />
           {t(p.lang, "staleBanner").replace("{age}", ageStr.replace(/\s*(ago|lalu)$/, ""))}
+        </p>
+      )}
+      {noGauges && (
+        <p role="status" className="dock-empty glass r-dock flex items-start gap-2 px-3 py-2 text-xs font-medium leading-snug">
+          <Info size={15} className="mt-0.5 shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
+          {t(p.lang, "noGaugesReporting")}
         </p>
       )}
 
@@ -291,14 +300,15 @@ export function Dock(p: Props) {
               {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <Clock size={14} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />}
               <span className="flex flex-col leading-tight">
                 <span className="text-[13px] font-semibold">
-                  {m.jps_last_sync_utc ? `${t(p.lang, "dataAsOf")} ${fmtMyt(m.jps_last_sync_utc)} MYT` : t(p.lang, "forecastBtn")}
+                  {m.jps_last_sync_utc ? `${t(p.lang, "dataAsOf")} ${fmtMyt(m.jps_last_sync_utc)} MYT` : t(p.lang, "gaugesUnavailable")}
                 </span>
                 {m.jps_last_sync_utc && age.level !== "stale" && <span className="text-xs font-medium text-[var(--fui-ink-muted)]">{t(p.lang, "updated")} {ageStr}</span>}
               </span>
             </div>
           ) : <span className="dock-age lbl px-2">{p.error ? t(p.lang, "offline") : t(p.lang, "loading")}</span>}
 
-          {c && (
+          {/* No gauge data (fallback mode) → no counts at all: "0 Danger" would read as an all-clear. */}
+          {c && !p.bundle?.fallbackMode && !noGauges && (
             <div className="dock-sev-grid flex items-center gap-1.5" role="group" aria-label={`${t(p.lang, "alertsIn")} ${p.regionLabel}`}>
               {SEV.map((s) => {
                 const n = p.counts[s.k], label = t(p.lang, s.key);
@@ -324,10 +334,6 @@ export function Dock(p: Props) {
             <button type="button" className="btn" onClick={() => { p.onPanel("none"); p.onOpenForecast(); }}>
               <Wind size={16} aria-hidden />
               {t(p.lang, "forecastBtn")}
-            </button>
-            <button type="button" className="btn" aria-pressed={p.radarOn} onClick={() => p.onRadar(!p.radarOn)}>
-              <CloudRain size={16} aria-hidden />
-              {t(p.lang, "radarShort")}
             </button>
             <button type="button" data-popover="dock-panel" className="btn" aria-pressed={p.activePanel === "layers"} aria-expanded={p.activePanel === "layers"} onClick={() => togglePanel("layers")}>
               <Layers size={16} aria-hidden />

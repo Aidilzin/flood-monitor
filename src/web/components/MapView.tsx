@@ -29,7 +29,9 @@ const PALETTE = {
 /** Marker radius at the default zoom (~10): normal 5, alert 7.5, warning 9.5, danger 11.5; scaled gently with zoom. */
 const radius = (base: number) => ["interpolate", ["linear"], ["zoom"], 5, base * 0.6, 10, base, 14, base * 1.3] as never;
 
-const TIER_COLOR = { UNVERIFIED: "#64748b", LIKELY: "#f59e0b", CONFIRMED: "#dc2626" } as const;
+const TIER_COLOR = { UNVERIFIED: "var(--tier-unverified)", LIKELY: "var(--tier-likely)", CONFIRMED: "var(--tier-confirmed)" } as const;
+/** HTML/SVG markers resolve CSS variables through `style`, unlike SVG presentation attributes or MapLibre paint. */
+const ON = "stroke:var(--on-status)";
 const DEPTH_WAVES = { ankle: 1, knee: 2, waist: 3, impassable: 0 } as const;
 
 function clusterElement(p: ClusterProps, selected: boolean): HTMLElement {
@@ -41,13 +43,13 @@ function clusterElement(p: ClusterProps, selected: boolean): HTMLElement {
   const dashed = p.tier === "UNVERIFIED" ? 'stroke-dasharray="3 2"' : "";
   const waves = DEPTH_WAVES[p.maxDepth];
   const icon = waves === 0
-    ? `<path d="M9 9l10 10M19 9L9 19" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/>`
-    : Array.from({ length: waves }, (_, i) => `<path d="M7 ${20 - i * 5}c2-2 3 2 5 0s3 2 5 0 3 2 4 0" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/>`).join("");
+    ? `<path d="M9 9l10 10M19 9L9 19" style="${ON}" stroke-width="2.4" stroke-linecap="round"/>`
+    : Array.from({ length: waves }, (_, i) => `<path d="M7 ${20 - i * 5}c2-2 3 2 5 0s3 2 5 0 3 2 4 0" style="${ON}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`).join("");
   el.dataset.selected = String(selected);
-  el.innerHTML = `<svg width="44" height="44" viewBox="0 0 28 28"><circle class="sel-ring" cx="14" cy="14" r="13.4" fill="none" style="stroke:var(--cta-bg)" stroke-width="1.6"/><circle cx="14" cy="14" r="11.2" fill="${color}" stroke="#fff" stroke-width="1.4" ${dashed}/>${icon}</svg>`;
+  el.innerHTML = `<svg width="44" height="44" viewBox="0 0 28 28"><circle class="sel-ring" cx="14" cy="14" r="13.4" fill="none" style="stroke:var(--cta-bg)" stroke-width="1.6"/><circle cx="14" cy="14" r="11.2" style="fill:${color};${ON}" stroke-width="1.4" ${dashed}/>${icon}</svg>`;
   const badge = document.createElement("span");
   badge.textContent = p.count > 1 ? `${p.count}` : p.tier[0]!;
-  badge.style.cssText = "position:absolute;right:-2px;top:-2px;min-width:16px;height:16px;border-radius:8px;background:#0f172a;color:#fff;font:700 10px/16px system-ui;text-align:center;padding:0 3px";
+  badge.style.cssText = "position:absolute;right:-2px;top:-2px;min-width:16px;height:16px;border-radius:8px;background:var(--badge-bg);color:var(--badge-ink);font:700 10px/16px system-ui;text-align:center;padding:0 3px";
   el.style.cssText = "background:none;border:0;padding:0;width:44px;height:44px";
   el.appendChild(badge);
   return el;
@@ -60,12 +62,12 @@ function eonetElement(ev: EonetEventItem, selected: boolean): HTMLElement {
   el.className = "eonet-pin";
   el.title = `NASA EONET: ${ev.title}`;
   el.setAttribute("aria-label", `NASA EONET ${ev.category === "severeStorms" ? "severe storm" : "flood"}: ${ev.title}`);
-  const fill = ev.category === "severeStorms" ? "#7c3aed" : "#0284c7";
+  const fill = ev.category === "severeStorms" ? "var(--eonet-storm)" : "var(--eonet-flood)";
   const glyph = ev.category === "severeStorms"
-    ? `<path d="M17.5 11.5a4.5 4.5 0 1 0-7 3.7M14 10v8M11 14h6" stroke="#fff" stroke-width="1.8" fill="none" stroke-linecap="round"/>`
-    : `<path d="M8.5 16c1.6-1.6 2.8 1.6 4.4 0s2.8 1.6 4.4 0 1.4.8 2.2 0M10.5 12c1.2-1.2 2.2 1.2 3.5 0s2.2 1.2 3.5 0" stroke="#fff" stroke-width="1.7" fill="none" stroke-linecap="round"/>`;
+    ? `<path d="M17.5 11.5a4.5 4.5 0 1 0-7 3.7M14 10v8M11 14h6" style="${ON}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`
+    : `<path d="M8.5 16c1.6-1.6 2.8 1.6 4.4 0s2.8 1.6 4.4 0 1.4.8 2.2 0M10.5 12c1.2-1.2 2.2 1.2 3.5 0s2.2 1.2 3.5 0" style="${ON}" stroke-width="1.7" fill="none" stroke-linecap="round"/>`;
   el.dataset.selected = String(selected);
-  el.innerHTML = `<svg width="44" height="44" viewBox="0 0 28 28"><rect class="sel-ring" x="2.2" y="2.2" width="23.6" height="23.6" rx="4" transform="rotate(45 14 14)" fill="none" style="stroke:var(--cta-bg)" stroke-width="1.8"/><rect x="4.5" y="4.5" width="19" height="19" rx="3" transform="rotate(45 14 14)" fill="${fill}" stroke="#fff" stroke-width="1.6"/>${glyph}</svg>`;
+  el.innerHTML = `<svg width="44" height="44" viewBox="0 0 28 28"><rect class="sel-ring" x="2.2" y="2.2" width="23.6" height="23.6" rx="4" transform="rotate(45 14 14)" fill="none" style="stroke:var(--cta-bg)" stroke-width="1.8"/><rect x="4.5" y="4.5" width="19" height="19" rx="3" transform="rotate(45 14 14)" style="fill:${fill};${ON}" stroke-width="1.6"/>${glyph}</svg>`;
   el.style.cssText = "background:none;border:0;padding:0;width:44px;height:44px";
   return el;
 }
@@ -205,7 +207,7 @@ export function MapView({
           const ll: [number, number] = [p.coords.longitude, p.coords.latitude];
           if (!userDot.current) {
             const d = document.createElement("div");
-            d.style.cssText = "width:16px;height:16px;border-radius:50%;background:#0369a1;border:3px solid #fff;box-shadow:0 0 0 1px rgba(15,23,42,.25),0 2px 6px rgba(15,23,42,.35)";
+            d.style.cssText = "width:16px;height:16px;border-radius:50%;background:var(--user-dot);border:3px solid var(--on-status);box-shadow:var(--shadow-user-dot)";
             d.setAttribute("aria-hidden", "true");
             userDot.current = new maplibregl.Marker({ element: d }).setLngLat(ll).addTo(m);
           } else userDot.current.setLngLat(ll);

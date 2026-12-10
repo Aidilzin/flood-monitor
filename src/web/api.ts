@@ -21,9 +21,11 @@ async function json<T>(url: string, init?: RequestInit): Promise<T> {
 async function fetchLiveFallbackBundle(): Promise<Bundle> {
   const nowMs = Date.now();
   const nowIso = new Date(nowMs).toISOString();
+  // Bounded: a slow upstream must not hold the first view hostage (it waited ~35s before this).
+  const signal = AbortSignal.timeout(FALLBACK_TIMEOUT_MS);
   const [warnR, eonetR] = await Promise.allSettled([
-    fetch(WARNINGS_URL, { headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : [])),
-    fetch(EONET_URL, { headers: { accept: "application/json" } }).then((r) => (r.ok ? r.json() : { events: [] })),
+    fetch(WARNINGS_URL, { headers: { accept: "application/json" }, signal }).then((r) => (r.ok ? r.json() : [])),
+    fetch(EONET_URL, { headers: { accept: "application/json" }, signal }).then((r) => (r.ok ? r.json() : { events: [] })),
   ]);
 
   let warnings: WarningItem[] = [];
@@ -68,11 +70,22 @@ async function fetchLiveFallbackBundle(): Promise<Bundle> {
   };
 }
 
+const FALLBACK_TIMEOUT_MS = 8000;
+
+/** Minimal runtime contract for /api/snapshot. A 200 with any other shape (empty body, `[]`, a proxy page) is treated as unavailable. */
+export function isBundle(v: unknown): v is Bundle {
+  if (!v || typeof v !== "object" || Array.isArray(v)) return false;
+  const b = v as Partial<Bundle>;
+  return !!b.meta && typeof b.meta === "object" && typeof b.meta.generated_at_utc === "string" && Array.isArray(b.stations?.features);
+}
+
 let inflightSnapshot: Promise<Bundle> | null = null;
 export const fetchSnapshot = async (bust?: boolean): Promise<Bundle> => {
   const run = async (): Promise<Bundle> => {
     try {
-      return await json<Bundle>(bust ? `/api/snapshot?v=${Date.now()}` : "/api/snapshot");
+      const snap = await json<unknown>(bust ? `/api/snapshot?v=${Date.now()}` : "/api/snapshot");
+      if (!isBundle(snap)) throw new Error("Snapshot payload invalid");
+      return snap;
     } catch {
       return await fetchLiveFallbackBundle();
     }

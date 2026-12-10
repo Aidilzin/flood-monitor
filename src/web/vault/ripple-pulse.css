@@ -9,7 +9,8 @@
  * lays the markers out in normal flow and every ripple drifts away from its gauge. Style the child instead.
  */
 .uv-ripple-host { width: 52px; height: 52px; pointer-events: none; }
-.uv-ripple { position: absolute; inset: 0; border-radius: 9999px; background: rgb(220 38 38 / .14); border: 2px solid rgb(220 38 38 / .6);
+.uv-ripple { position: absolute; inset: 0; border-radius: 9999px;
+  background: color-mix(in srgb, var(--ripple-danger) 14%, transparent); border: 2px solid color-mix(in srgb, var(--ripple-danger) 60%, transparent);
   transform: scale(.46); opacity: 0; animation: uv-ripple 1.8s linear infinite; will-change: transform, opacity; }
 @keyframes uv-ripple { from { transform: scale(.46); opacity: 1; } to { transform: scale(1); opacity: 0; } }
 @media (prefers-reduced-motion: reduce) { .uv-ripple { animation: none; transform: scale(.7); opacity: .5; } }

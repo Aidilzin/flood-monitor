@@ -37,7 +37,7 @@ function HourlyRainChart({ hourly, lang }: { hourly: LocationForecastResult["hou
         {hourly.map((h, i) => {
           const barH = Math.max(h.rainMm > 0 ? 3 : 0, (h.rainMm / maxRain) * (vh - 12));
           const x = i * barW + 1.5;
-          const fill = h.rainMm >= 10 ? "var(--st-warning)" : h.rainMm >= 3 ? "var(--fui-signal-active)" : "#38bdf8";
+          const fill = h.rainMm >= 10 ? "var(--st-warning)" : h.rainMm >= 3 ? "var(--fui-signal-active)" : "var(--rain-light)";
           return (
             <rect
               key={h.time}
@@ -157,7 +157,7 @@ export function ForecastContent({
     return (
       <div className="mt-4 flex items-center justify-between gap-2 text-xs text-[var(--fui-ink-muted)]">
         <span>{t(lang, "forecastError")}</span>
-        <button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "tryAgain")}</button>
+        <button type="button" className="btn text-xs" onClick={() => setTries((n) => n + 1)}>{t(lang, "retryForecast")}</button>
       </div>
     );
   }

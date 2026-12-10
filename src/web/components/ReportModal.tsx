@@ -128,7 +128,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
         <button type="button" onClick={onClose} aria-label={t(lang, "close")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
       </div>
       {done ? (
-        <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">{t(lang, "ok")}</button></div>
+        <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">{t(lang, "backToMap")}</button></div>
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">
@@ -158,7 +158,7 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
             {err && <p role="alert" className="mb-2 text-sm font-semibold text-[var(--st-danger)]">{err}</p>}
             {tsFail ? (
               <div role="alert" className="mb-2 flex items-center justify-between gap-2 text-sm"><span className="font-medium text-[var(--st-danger)]">{t(lang, "tsFail")}</span>
-                <button type="button" className="btn shrink-0 text-sm" onClick={() => { setTsFail(false); setTsTry((n) => n + 1); }}>{t(lang, "tryAgain")}</button></div>
+                <button type="button" className="btn shrink-0 text-sm" onClick={() => { setTsFail(false); setTsTry((n) => n + 1); }}>{t(lang, "retrySecurityCheck")}</button></div>
             ) : (!depth || !token) && !busy ? <p role="status" className="mb-2 text-sm text-[var(--fui-ink-muted)]">{!depth ? t(lang, "chooseDepth") : t(lang, "doCheck")}</p> : null}
             <button type="button" onClick={() => void submit()} disabled={!depth || !token || busy} className="btn btn-primary w-full !min-h-12">
               {busy && <Loader2 className="animate-spin" size={18} aria-hidden />}{t(lang, "submit")}

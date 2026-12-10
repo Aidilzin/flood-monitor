@@ -26,6 +26,7 @@
   --glass-border: rgba(15, 23, 42, 0.10);
   --glass-shadow: 0 1px 2px rgba(15, 23, 42, 0.06), 0 8px 28px rgba(15, 23, 42, 0.10);
   --seg-active: #0f172a; --seg-active-ink: #ffffff;
+  --seg-thumb: #ffffff; /* region strip: raised surface thumb, so the only ink-solid fill is the primary CTA */
   --cta-bg: #0f172a; --cta-ink: #ffffff;
   --warn-bg: rgba(255, 244, 214, 0.95); --warn-ink: #78350f; --warn-border: rgba(180, 83, 9, 0.35);
 
@@ -39,6 +40,16 @@
   --tel-muted: var(--fui-ink-muted); --tel-line: var(--fui-signal-active); --tel-surface: #ffffff;
   --tel-accent: #0369a1; --tel-border: rgba(15, 23, 42, 0.25);
   --mot-accent: #059669; --mot-ink: var(--fui-ink);
+  --on-status: #ffffff; /* glyphs drawn on a solid status dot */
+  --shadow-thumb: 0 1px 2px rgba(15, 23, 42, 0.14);
+  --shadow-pin: rgba(15, 23, 42, 0.4);
+  --shadow-chip: 0 1px 4px rgba(15, 23, 42, 0.18);
+  /* DOM map markers (HTML/SVG, so they can use tokens; MapLibre paint specs cannot) */
+  --tier-unverified: #64748b; --tier-likely: #f59e0b; --tier-confirmed: #dc2626;
+  --eonet-storm: #7c3aed; --eonet-flood: #0284c7;
+  --badge-bg: #0f172a; --badge-ink: #ffffff;
+  --rain-light: #38bdf8; --ripple-danger: rgb(220 38 38);
+  --user-dot: #0369a1; --shadow-user-dot: 0 0 0 1px rgba(15, 23, 42, 0.25), 0 2px 6px rgba(15, 23, 42, 0.35);
   --font-sans: "Inter Variable", Inter, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
   --font-mono: ui-monospace, "SF Mono", "Cascadia Mono", Menlo, Consolas, monospace;
 }
@@ -62,6 +73,7 @@
   --glass-border: rgba(255, 255, 255, 0.11);
   --glass-shadow: 0 1px 2px rgba(0, 0, 0, 0.3), 0 12px 32px rgba(0, 0, 0, 0.44);
   --seg-active: #f8fafc; --seg-active-ink: #0f172a;
+  --seg-thumb: #1e293b;
   --cta-bg: #f8fafc; --cta-ink: #0f172a;
   --warn-bg: rgba(66, 40, 8, 0.86); --warn-ink: #fde68a; --warn-border: rgba(251, 191, 36, 0.45);
 
@@ -102,6 +114,11 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .btn-primary:disabled { background: var(--fui-elevated); color: var(--fui-ink-muted); box-shadow: none; cursor: not-allowed; filter: none; }
 .rail-btn { width: 34px; height: 34px; min-width: 34px; min-height: 34px; padding: 0; border-radius: 8px; }
 @media (min-width: 768px) { .rail-btn { width: 38px; height: 38px; min-width: 38px; min-height: 38px; } }
+/* Touch: 44px targets (WCAG 2.5.5 / platform HIG). Mouse keeps the denser 32–38px chrome. */
+@media (pointer: coarse) {
+  .rail-btn { width: 44px; height: 44px; min-width: 44px; min-height: 44px; }
+  .tap-coarse { min-height: 44px; min-width: 44px; }
+}
 .rail-sep { height: 1px; margin: 0 6px; background: var(--fui-border); }
 
 /* Severity quick-jump buttons in desktop dock */
@@ -111,7 +128,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .sev-dot { position: relative; border-radius: 9999px; flex: none; width: 11px; height: 11px; background: var(--dot); }
 .sev-dot[data-k="WARNING"] { width: 13px; height: 13px; }
 .sev-dot[data-k="DANGER"] { width: 15px; height: 15px; }
-.sev-dot[data-k="WARNING"]::after, .sev-dot[data-k="DANGER"]::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 9999px; background: #fff; width: 4px; height: 4px; }
+.sev-dot[data-k="WARNING"]::after, .sev-dot[data-k="DANGER"]::after { content: ""; position: absolute; left: 50%; top: 50%; transform: translate(-50%, -50%); border-radius: 9999px; background: var(--on-status); width: 4px; height: 4px; }
 .sev-dot[data-k="DANGER"]::after { width: 6px; height: 6px; }
 
 /* Sliding segmented control */
@@ -120,10 +137,10 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .seg-scroll .seg-btn { scroll-snap-align: start; }
 .seg-scroll .seg { flex: none; width: max-content; }
 .seg { position: relative; display: inline-flex; align-items: center; gap: 1px; border-radius: 9px; border: 1px solid var(--fui-border); background: var(--fui-elevated); padding: 2px; }
-.seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 7px; background: var(--seg-active); box-shadow: 0 1px 2px rgba(15, 23, 42, 0.14); transition: transform .18s ease, width .18s ease; pointer-events: none; }
+.seg-thumb { position: absolute; top: 2px; bottom: 2px; left: 0; border-radius: 7px; background: var(--seg-thumb); box-shadow: var(--shadow-thumb); transition: transform .18s ease; pointer-events: none; } /* width snaps; only the compositor-friendly slide animates */
 .seg-btn { flex: none; position: relative; z-index: 1; height: 28px; min-width: 32px; padding: 0 9px; border: 0; background: transparent; border-radius: 7px; font-size: 12px; font-weight: 600; color: var(--fui-ink-muted); cursor: pointer; white-space: nowrap; transition: color .16s ease; }
 .seg-btn:hover { color: var(--fui-ink); }
-.seg-btn[aria-pressed="true"] { color: var(--seg-active-ink); }
+.seg-btn[aria-pressed="true"] { color: var(--fui-ink); }
 
 /* Panels, sheets and motion */
 .sheet { animation: sheetIn .18s cubic-bezier(0.16, 1, 0.3, 1); }
@@ -147,7 +164,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
 .map-progress::before { content: ""; position: absolute; inset: 0; width: 35%; background: var(--fui-signal-active); animation: slide 1.1s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .map-progress::before { animation: none; width: 100%; opacity: .5; } }
-.cluster-pin, .eonet-pin { cursor: pointer; filter: drop-shadow(0 1px 3px rgba(15, 23, 42, .4)); }
+.cluster-pin, .eonet-pin { cursor: pointer; filter: drop-shadow(0 1px 3px var(--shadow-pin)); }
 .cluster-pin .sel-ring, .eonet-pin .sel-ring { display: none; }
 .cluster-pin[data-selected="true"] .sel-ring, .eonet-pin[data-selected="true"] .sel-ring { display: block; }
 
@@ -158,7 +175,7 @@ body { font-family: var(--font-sans); background: var(--fui-canvas); color: var(
   font-family: var(--font-mono); font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums;
   background: var(--glass-bg-solid); color: var(--fui-signal-active);
   border: 1px solid var(--fui-border-strong);
-  box-shadow: 0 1px 4px rgba(15, 23, 42, 0.18);
+  box-shadow: var(--shadow-chip);
 }
 .wind-pin[data-strong="true"] .wind-chip {
   color: var(--st-warning);
