@@ -20,11 +20,11 @@ export function UtilityRail({ map, lang, onLang, theme, onTheme, onError, onLoca
         </span>
         <span className="sr-only"> — {lang === "en" ? "Tukar bahasa kepada Bahasa Malaysia" : "Switch language to English"}</span>
       </button>
-      <button type="button" onClick={onTheme} className="btn rail-btn" aria-label={t(lang, theme === "light" ? "switchToDark" : "switchToLight")} title={t(lang, theme === "light" ? "toDark" : "toLight")}>{theme === "light" ? <Moon size={16} aria-hidden /> : <Sun size={16} aria-hidden />}</button>
+      <button type="button" onClick={onTheme} className="btn rail-btn" aria-label={t(lang, theme === "light" ? "switchToDark" : "switchToLight")} title={t(lang, theme === "light" ? "toDark" : "toLight")}>{theme === "light" ? <Moon size={16} strokeWidth={1.5} aria-hidden /> : <Sun size={16} strokeWidth={1.5} aria-hidden />}</button>
       <div className="rail-sep my-0.5 w-5" />
-      <button type="button" onClick={() => map.current?.zoomIn()} className="btn rail-btn" aria-label={t(lang, "zoomIn")} title={t(lang, "zoomIn")}><Plus size={16} aria-hidden /></button>
-      <button type="button" onClick={() => map.current?.zoomOut()} className="btn rail-btn" aria-label={t(lang, "zoomOut")} title={t(lang, "zoomOut")}><Minus size={16} aria-hidden /></button>
-      <button type="button" onClick={() => void locate()} disabled={busy} className="btn rail-btn" aria-label={t(lang, "centreOnMe")} title={t(lang, "myLocation")}>{busy ? <Loader2 size={16} className="animate-spin" aria-hidden /> : <Locate size={16} aria-hidden />}</button>
+      <button type="button" onClick={() => map.current?.zoomIn()} className="btn rail-btn" aria-label={t(lang, "zoomIn")} title={t(lang, "zoomIn")}><Plus size={16} strokeWidth={1.5} aria-hidden /></button>
+      <button type="button" onClick={() => map.current?.zoomOut()} className="btn rail-btn" aria-label={t(lang, "zoomOut")} title={t(lang, "zoomOut")}><Minus size={16} strokeWidth={1.5} aria-hidden /></button>
+      <button type="button" onClick={() => void locate()} disabled={busy} className="btn rail-btn" aria-label={t(lang, "centreOnMe")} title={t(lang, "myLocation")}>{busy ? <Loader2 size={16} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <Locate size={16} strokeWidth={1.5} aria-hidden />}</button>
     </div>
   );
 }

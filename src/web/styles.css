@@ -168,10 +168,45 @@ button.glass:hover { box-shadow: var(--glass-shadow), inset 0 0 0 999px color-mi
 .map-progress::before { content: ""; position: absolute; inset: 0; width: 35%; background: var(--fui-signal-active); animation: slide 1.1s ease-in-out infinite; }
 @keyframes slide { from { transform: translateX(-100%); } to { transform: translateX(300%); } }
 @media (prefers-reduced-motion: reduce) { .map-progress::before { animation: none; width: 100%; opacity: .5; } }
-.cluster-pin, .eonet-pin { cursor: pointer; border-radius: 9999px; filter: drop-shadow(0 1px 3px var(--shadow-pin)); transition: box-shadow .16s ease; }
-.cluster-pin:hover, .eonet-pin:hover { box-shadow: 0 0 0 3px color-mix(in srgb, var(--fui-ink) 22%, transparent); }
+.cluster-pin, .eonet-pin { cursor: pointer; filter: drop-shadow(0 2px 4px var(--shadow-pin)); transition: transform .16s ease; }
+.cluster-pin:hover, .eonet-pin:hover { transform: translateY(-2px); }
 .cluster-pin .sel-ring, .eonet-pin .sel-ring { display: none; }
 .cluster-pin[data-selected="true"] .sel-ring, .eonet-pin[data-selected="true"] .sel-ring { display: block; }
+
+.cluster-pill {
+  position: relative; display: inline-flex; align-items: center; justify-content: center;
+  min-width: 44px; min-height: 44px; padding: 0; border: 0; background: transparent; cursor: pointer;
+}
+.cluster-ripple {
+  position: absolute; inset: 4px; border-radius: 9999px; pointer-events: none;
+  border: 2px solid var(--cluster-bg, var(--fui-signal-active)); opacity: 0.45;
+  animation: clusterRipple 2.2s ease-out infinite;
+}
+@keyframes clusterRipple { from { transform: scale(0.92); opacity: 0.55; } to { transform: scale(1.42); opacity: 0; } }
+@keyframes clusterPop { 0% { transform: scale(0.82); } 65% { transform: scale(1.08); } 100% { transform: scale(1); } }
+.cluster-anim-spring { transition: transform 260ms cubic-bezier(0.34, 1.45, 0.64, 1), opacity 200ms ease-out; }
+.cluster-pop { animation: clusterPop 260ms cubic-bezier(0.34, 1.45, 0.64, 1); }
+.cluster-ghost {
+  display: block; width: 14px; height: 14px; border-radius: 9999px;
+  border: 2px solid var(--on-status); opacity: 0.85;
+  transition: transform 220ms ease-out, opacity 220ms ease-out;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cluster-ripple, .cluster-pop { animation: none; }
+  .cluster-pin, .eonet-pin, .cluster-anim-spring, .cluster-ghost { transition: none; }
+}
+.cluster-pill-body {
+  position: relative; z-index: 1; display: inline-flex; align-items: center; gap: 3px;
+  height: 28px; padding: 2px 7px 2px 2px; border-radius: 9999px;
+  background: var(--cluster-bg, var(--badge-bg)); color: var(--cluster-ink, var(--badge-ink));
+  border: 2px solid var(--fui-surface); box-shadow: var(--shadow-chip);
+  font-family: var(--font-mono); font-size: 12px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
+.cluster-pill-icon {
+  display: inline-flex; align-items: center; justify-content: center;
+  width: 20px; height: 20px; border-radius: 9999px; background: var(--on-status);
+}
+.cluster-pill[data-selected="true"] .cluster-pill-body { outline: 2px solid var(--cta-bg); outline-offset: 2px; }
 
 .wind-pin { background: none; border: 0; padding: 0; cursor: pointer; }
 .wind-chip {

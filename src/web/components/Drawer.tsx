@@ -1,7 +1,7 @@
 import {
-  AlertOctagon, AlertTriangle, ArrowDownRight, ArrowRight, ArrowUpRight, Camera, CheckCircle2,
-  ChevronLeft, ChevronRight, CircleHelp, CloudRain, ExternalLink, Satellite, ShieldCheck, ShieldQuestion,
-  Siren, WifiOff, Wrench, X,
+  ArrowDownRight, ArrowRight, ArrowUpRight, Camera,
+  ChevronLeft, ChevronRight, CircleHelp, ExternalLink, ShieldCheck, ShieldQuestion,
+  Siren, Wrench, X,
 } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
@@ -14,18 +14,22 @@ import { DiffDeltaPill } from "../vault/diff-delta-pill";
 import { InlineSparkline } from "../vault/inline-sparkline";
 import { Emergency } from "./Emergency";
 import { ForecastContent } from "./ForecastSheet";
+import {
+  CategoryWarningIcon, CommunityReportIcon, HazardLevelIcon, NormalGaugeIcon,
+  RiverGaugeIcon, SatelliteIcon, SilentGaugeIcon, WeatherForecastIcon,
+} from "./icons/BnjrIcons";
 
 const STATUS: Record<string, { color: string; icon: ReactNode; key: Key }> = {
-  NORMAL: { color: "var(--st-normal)", icon: <CheckCircle2 size={14} aria-hidden />, key: "normal" },
-  ALERT: { color: "var(--st-alert)", icon: <AlertTriangle size={14} aria-hidden />, key: "alert" },
-  WARNING: { color: "var(--st-warning)", icon: <Siren size={14} aria-hidden />, key: "warningSev" },
-  DANGER: { color: "var(--st-danger)", icon: <AlertOctagon size={14} aria-hidden />, key: "danger" },
-  UNKNOWN: { color: "var(--fui-ink-muted)", icon: <CircleHelp size={14} aria-hidden />, key: "normal" },
+  NORMAL: { color: "var(--st-normal)", icon: <NormalGaugeIcon size={15} />, key: "normal" },
+  ALERT: { color: "var(--st-alert)", icon: <CategoryWarningIcon size={15} />, key: "alert" },
+  WARNING: { color: "var(--st-warning)", icon: <Siren size={15} strokeWidth={1.5} aria-hidden />, key: "warningSev" },
+  DANGER: { color: "var(--st-danger)", icon: <HazardLevelIcon size={15} />, key: "danger" },
+  UNKNOWN: { color: "var(--fui-ink-muted)", icon: <CircleHelp size={15} strokeWidth={1.5} aria-hidden />, key: "normal" },
 };
 const HEALTH: Record<string, { color: string; icon: ReactNode; key: Key }> = {
-  LIVE: { color: "var(--st-normal)", icon: <CheckCircle2 size={13} aria-hidden />, key: "healthLive" },
-  STALE: { color: "var(--fui-ink-muted)", icon: <WifiOff size={13} aria-hidden />, key: "healthStale" },
-  FAULTY: { color: "var(--fui-ink-muted)", icon: <Wrench size={13} aria-hidden />, key: "healthFaulty" },
+  LIVE: { color: "var(--st-normal)", icon: <NormalGaugeIcon size={14} />, key: "healthLive" },
+  STALE: { color: "var(--fui-ink-muted)", icon: <SilentGaugeIcon size={14} />, key: "healthStale" },
+  FAULTY: { color: "var(--fui-ink-muted)", icon: <Wrench size={14} strokeWidth={1.5} aria-hidden />, key: "healthFaulty" },
 };
 
 export interface Cycle { label: string; index: number; total: number; onPrev: () => void; onNext: () => void }
@@ -67,12 +71,17 @@ export function Drawer({ sel, lang, ageLevel, cycle, onClose }: { sel: Selection
       <div className="flex items-center justify-between gap-1">
         {cycle && cycle.total > 1 ? (
           <div className="-ml-2 flex min-w-0 items-center" role="group" aria-label={cycle.label}>
-            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onPrev} aria-label={`${t(lang, "prevGauge")}: ${cycle.label}`}><ChevronLeft size={20} aria-hidden /></button>
+            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onPrev} aria-label={`${t(lang, "prevGauge")}: ${cycle.label}`}><ChevronLeft size={20} strokeWidth={1.5} aria-hidden /></button>
             <span className="num truncate text-[13px] font-semibold" aria-live="polite">{cycle.index} {t(lang, "ofWord")} {cycle.total} · {cycle.label}</span>
-            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onNext} aria-label={`${t(lang, "nextGauge")}: ${cycle.label}`}><ChevronRight size={20} aria-hidden /></button>
+            <button type="button" className="btn shrink-0 !px-0" onClick={cycle.onNext} aria-label={`${t(lang, "nextGauge")}: ${cycle.label}`}><ChevronRight size={20} strokeWidth={1.5} aria-hidden /></button>
           </div>
-        ) : <span className="lbl">{kindLabel}</span>}
-        <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 shrink-0 !px-0"><X size={20} aria-hidden /></button>
+        ) : (
+          <span className="lbl inline-flex items-center gap-1.5">
+            {sel.kind === "station" ? <RiverGaugeIcon size={14} /> : sel.kind === "rainfall" ? <WeatherForecastIcon size={14} /> : sel.kind === "eonet" ? <SatelliteIcon size={14} /> : <CommunityReportIcon size={14} />}
+            {kindLabel}
+          </span>
+        )}
+        <button type="button" onClick={onClose} aria-label={t(lang, "closeDetails")} className="btn -mr-2 shrink-0 !px-0"><X size={20} strokeWidth={1.5} aria-hidden /></button>
       </div>
 
       {sel.kind === "station" && <StationPanel p={sel.props} coords={sel.coords} lang={lang} ageLevel={ageLevel} />}
@@ -109,7 +118,7 @@ function NasaPowerBlock({ lat, lng, lang }: { lat: number; lng: number; lang: La
 
   return (
     <section className="mt-5 border-t border-[var(--fui-border)] pt-4">
-      <h3 className="lbl flex items-center gap-1.5"><Satellite size={13} aria-hidden />{t(lang, "powerHeading")}</h3>
+      <h3 className="lbl flex items-center gap-1.5"><SatelliteIcon size={14} />{t(lang, "powerHeading")}</h3>
       {baseline === null ? (
         <p className="mt-1.5 text-xs text-[var(--fui-ink-muted)]">{t(lang, "loadingShort")}</p>
       ) : baseline === "error" ? (
@@ -286,7 +295,7 @@ function RainfallPanel({ p, coords, lang }: { p: RainfallStationProps; coords: [
       ) : (
         <>
           <p className="mono mt-4 flex items-baseline gap-1 text-4xl font-semibold tracking-tight text-[var(--fui-signal-active)]">
-            <CloudRain size={24} className="mr-1 self-center" aria-hidden />
+            <WeatherForecastIcon size={24} className="mr-1 self-center" />
             {p.rain1h != null ? p.rain1h.toFixed(1) : "—"}
             <span className="text-base font-normal text-[var(--fui-ink-muted)]">mm/h</span>
           </p>
@@ -360,9 +369,9 @@ function EonetPanel({ ev, lang }: { ev: EonetEventItem; lang: Lang }) {
 }
 
 const TIER: Record<string, { color: string; icon: ReactNode; key: Key }> = {
-  UNVERIFIED: { color: "var(--fui-ink-muted)", icon: <ShieldQuestion size={13} aria-hidden />, key: "tierUnverified" },
-  LIKELY: { color: "var(--st-alert)", icon: <ShieldCheck size={13} aria-hidden />, key: "tierLikely" },
-  CONFIRMED: { color: "var(--st-danger)", icon: <ShieldCheck size={13} aria-hidden />, key: "tierConfirmed" },
+  UNVERIFIED: { color: "var(--fui-ink-muted)", icon: <ShieldQuestion size={14} strokeWidth={1.5} aria-hidden />, key: "tierUnverified" },
+  LIKELY: { color: "var(--st-alert)", icon: <ShieldCheck size={14} strokeWidth={1.5} aria-hidden />, key: "tierLikely" },
+  CONFIRMED: { color: "var(--st-danger)", icon: <ShieldCheck size={14} strokeWidth={1.5} aria-hidden />, key: "tierConfirmed" },
 };
 
 function ClusterPanel({ p, lang }: { p: ClusterProps; lang: Lang }) {

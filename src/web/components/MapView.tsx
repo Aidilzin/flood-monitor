@@ -5,7 +5,15 @@ import { GIBS_LAYERS } from "../../shared/constants";
 import { initialAllBbox } from "../regions";
 import { setReturnFocus } from "../useDialog";
 import { BASEMAP, type Theme } from "../theme";
-import type { Bundle, ClusterProps, EonetEventItem, RadarData, Selection, WindGridResult, WindPoint } from "../types";
+import type { Bundle, EonetEventItem, RadarData, Selection, WindGridResult, WindPoint } from "../types";
+import {
+  clusterElement,
+  diffClusterTransitions,
+  groupScreenClusters,
+  mergedClusterElement,
+  registerPinImages,
+  type PrevClusterPos,
+} from "./MapMarkers";
 
 // Self-hosted worker file: works under Vite dev and under a strict CSP (worker-src 'self').
 maplibregl.setWorkerUrl(workerUrl);
@@ -31,34 +39,8 @@ const PALETTE = {
   light: { halo: "#ffffff", ring: "#0f172a" },
   dark: { halo: "#0b0f17", ring: "#f8fafc" },
 } as const;
-/** Marker radius at the default zoom (~10): normal 5, alert 7.5, warning 9.5, danger 11.5; scaled gently with zoom. */
-const radius = (base: number) => ["interpolate", ["linear"], ["zoom"], 5, base * 0.6, 10, base, 14, base * 1.3] as never;
-
-const TIER_COLOR = { UNVERIFIED: "var(--tier-unverified)", LIKELY: "var(--tier-likely)", CONFIRMED: "var(--tier-confirmed)" } as const;
 /** HTML/SVG markers resolve CSS variables through `style`, unlike SVG presentation attributes or MapLibre paint. */
 const ON = "stroke:var(--on-status)";
-const DEPTH_WAVES = { ankle: 1, knee: 2, waist: 3, impassable: 0 } as const;
-
-function clusterElement(p: ClusterProps, selected: boolean): HTMLElement {
-  const el = document.createElement("button");
-  el.type = "button";
-  el.className = "cluster-pin";
-  el.setAttribute("aria-label", `${p.tier} flood report cluster, ${p.count} report(s), ${p.maxDepth}`);
-  const color = TIER_COLOR[p.tier];
-  const dashed = p.tier === "UNVERIFIED" ? 'stroke-dasharray="3 2"' : "";
-  const waves = DEPTH_WAVES[p.maxDepth];
-  const icon = waves === 0
-    ? `<path d="M9 9l10 10M19 9L9 19" style="${ON}" stroke-width="2.4" stroke-linecap="round"/>`
-    : Array.from({ length: waves }, (_, i) => `<path d="M7 ${20 - i * 5}c2-2 3 2 5 0s3 2 5 0 3 2 4 0" style="${ON}" stroke-width="1.8" fill="none" stroke-linecap="round"/>`).join("");
-  el.dataset.selected = String(selected);
-  el.innerHTML = `<svg width="44" height="44" viewBox="0 0 28 28"><circle class="sel-ring" cx="14" cy="14" r="13.4" fill="none" style="stroke:var(--cta-bg)" stroke-width="1.6"/><circle cx="14" cy="14" r="11.2" style="fill:${color};${ON}" stroke-width="1.4" ${dashed}/>${icon}</svg>`;
-  const badge = document.createElement("span");
-  badge.textContent = p.count > 1 ? `${p.count}` : p.tier[0]!;
-  badge.style.cssText = "position:absolute;right:-2px;top:-2px;min-width:16px;height:16px;border-radius:8px;background:var(--badge-bg);color:var(--badge-ink);font:700 10px/16px system-ui;text-align:center;padding:0 3px";
-  el.style.cssText = "background:none;border:0;padding:0;width:44px;height:44px";
-  el.appendChild(badge);
-  return el;
-}
 
 /** Distinct rotated-diamond satellite marker for NASA EONET v3 regional events. */
 function eonetElement(ev: EonetEventItem, selected: boolean): HTMLElement {
@@ -136,14 +118,26 @@ const freshRadar = (): RadarState => ({ n: 0, shown: -1, loaded: new Set(), adde
 /** Malaysia plus a margin: radar & satellite tiles outside it are never requested. */
 const RADAR_BOUNDS: [number, number, number, number] = [98, -1, 121, 9.5];
 
+/** First basemap symbol layer that renders text labels, or undefined if the style has none. */
+function findFirstLabelLayerId(map: maplibregl.Map): string | undefined {
+  const layers = map.getStyle()?.layers;
+  if (!layers) return undefined;
+  const hit = layers.find(
+    (l) => l.type === "symbol" && Boolean((l.layout as Record<string, unknown> | undefined)?.["text-field"]),
+  );
+  return hit && map.getLayer(hit.id) ? hit.id : undefined;
+}
+
 /** Green gauges fade and shrink when zoomed out so the ~1,300 of them do not drown the few that need attention. */
-const NORMAL_OPACITY = ["interpolate", ["linear"], ["zoom"], 5, 0.3, 9, 0.7] as never;
-const NORMAL_RADIUS = ["interpolate", ["linear"], ["zoom"], 5, 2.2, 8, 3.6, 10, 5, 14, 6.5] as never;
-const STATUS_LAYERS = [
-  { id: "st-normal", status: "NORMAL", color: "#10b981", opacity: 0.7, base: 5, halo: 1 },
-  { id: "st-alert", status: "ALERT", color: "#eab308", opacity: 1, base: 7.5, halo: 1.5 },
-  { id: "st-warning", status: "WARNING", color: "#f97316", opacity: 1, base: 9.5, halo: 2 },
-  { id: "st-danger", status: "DANGER", color: "#dc2626", opacity: 1, base: 11.5, halo: 2 },
+const NORMAL_OPACITY = ["interpolate", ["linear"], ["zoom"], 5, 0.35, 9, 0.75] as never;
+const NORMAL_RADIUS = ["interpolate", ["linear"], ["zoom"], 5, 2.4, 8, 3.8, 10.5, 5.2] as never;
+/** Simplified state/zone outlines stay crisp at regional zoom and fade out before clashing with town coastlines. */
+const OUTLINE_CASING_OPACITY = ["interpolate", ["linear"], ["zoom"], 8, 0.8, 10, 0.25, 11.5, 0] as never;
+const OUTLINE_LINE_OPACITY = ["interpolate", ["linear"], ["zoom"], 8, 0.9, 10, 0.35, 11.5, 0] as never;
+const ELEVATED_PIN_LAYERS = [
+  { id: "st-alert", status: "ALERT", image: "pin-alert", size: ["interpolate", ["linear"], ["zoom"], 6, 0.72, 11, 0.94] as never },
+  { id: "st-warning", status: "WARNING", image: "pin-warning", size: ["interpolate", ["linear"], ["zoom"], 6, 0.78, 11, 1.0] as never },
+  { id: "st-danger", status: "DANGER", image: "pin-danger", size: ["interpolate", ["linear"], ["zoom"], 6, 0.84, 11, 1.06] as never },
 ] as const;
 
 const TIP_COLOR: Record<string, string> = {
@@ -164,7 +158,11 @@ export function MapView({
   const box = useRef<HTMLDivElement>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const ready = useRef(false);
-  const clusterMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string }>());
+  const styleGen = useRef(0);
+  const clusterMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string; memberIds: string[] }>());
+  const prevClusterGroups = useRef<PrevClusterPos[]>([]);
+  const ghostMk = useRef(new Set<{ m: maplibregl.Marker; timer: ReturnType<typeof setTimeout> }>());
+  const pendingExpandFocus = useRef<string[] | null>(null);
   const eonetMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string }>());
   const windMk = useRef(new Map<string, { el: HTMLElement; m: maplibregl.Marker; sig: string }>());
   const rippleMk = useRef(new Map<string, maplibregl.Marker>());
@@ -225,23 +223,144 @@ export function MapView({
     },
   }));
 
+  function clearGhosts() {
+    for (const g of ghostMk.current) {
+      clearTimeout(g.timer);
+      g.m.remove();
+    }
+    ghostMk.current.clear();
+  }
+
+  /** Dynamic screen-space clustering + geographic-projected rubberband merge/unmerge for community report markers. */
+  function syncClusters() {
+    const map = mapRef.current; if (!map || !ready.current) return;
+    clearGhosts();
+    const { bundle: b, selectedId: sid } = latest.current;
+    const feats = b?.clusters.features ?? [];
+    const inputs = feats.map((f) => {
+      const pt = map.project(f.geometry.coordinates);
+      return {
+        id: f.properties.id,
+        x: pt.x,
+        y: pt.y,
+        lng: f.geometry.coordinates[0],
+        lat: f.geometry.coordinates[1],
+        feature: f,
+      };
+    });
+    const radiusPx = map.getZoom() >= 14 ? 0 : 68;
+    const nextGroups = groupScreenClusters(inputs, radiusPx);
+    const transitions = diffClusterTransitions(prevClusterGroups.current, nextGroups, (ll) => map.project(ll), 140);
+    prevClusterGroups.current = nextGroups.map((g) => ({
+      key: g.key, memberIds: g.memberIds, lng: g.lng, lat: g.lat, count: g.count, tier: g.tier, maxDepth: g.maxDepth,
+    }));
+
+    const reduced = matchMedia("(prefers-reduced-motion: reduce)").matches;
+    const want = new Map(nextGroups.map((g) => [g.key, g]));
+    const sigOf = (g: (typeof nextGroups)[number]) =>
+      g.memberIds.length > 1
+        ? `M|${g.key}|${g.count}|${g.tier}|${g.maxDepth}`
+        : `S|${g.features[0]!.properties.updated}|${g.count}|${g.maxDepth}|${g.tier}`;
+
+    for (const [key, x] of clusterMk.current) {
+      const g = want.get(key);
+      if (!g || x.sig !== sigOf(g)) { x.m.remove(); clusterMk.current.delete(key); }
+    }
+
+    for (const g of nextGroups) {
+      if (clusterMk.current.has(g.key)) {
+        // Keep existing marker synced to weighted centroid if coordinates shifted slightly
+        clusterMk.current.get(g.key)!.m.setLngLat([g.lng, g.lat]);
+        continue;
+      }
+      const isMerged = g.memberIds.length > 1;
+      const single = g.features[0]!;
+      const el = isMerged ? mergedClusterElement(g) : clusterElement(single.properties, single.properties.id === sid);
+      el.style.zIndex = "3";
+      if (isMerged) {
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          pendingExpandFocus.current = g.memberIds;
+          const [w, s, e, n] = g.bbox;
+          const padLng = Math.max(0.015, (e - w) * 0.25);
+          const padLat = Math.max(0.015, (n - s) * 0.25);
+          map.fitBounds([[w - padLng, s - padLat], [e + padLng, n + padLat]], {
+            padding: 96, maxZoom: 15, duration: reduced ? 0 : 450, essential: true,
+          });
+        });
+      } else {
+        el.addEventListener("click", (ev) => {
+          ev.stopPropagation();
+          setReturnFocus(el);
+          onSelectRef.current({ kind: "cluster", props: single.properties, coords: single.geometry.coordinates });
+        });
+      }
+      const anchor = !isMerged && single.properties.count <= 1 ? "bottom" : "center";
+      const marker = new maplibregl.Marker({ element: el, anchor }).setLngLat([g.lng, g.lat]).addTo(map);
+      clusterMk.current.set(g.key, { el, m: marker, sig: sigOf(g), memberIds: g.memberIds });
+
+      if (!reduced) {
+        const anim = el.querySelector<HTMLElement>(".cluster-anim");
+        const from = transitions.unmergeFrom.get(g.key);
+        if (anim && from) {
+          anim.style.transition = "none";
+          anim.style.transform = `translate(${from.dx.toFixed(1)}px, ${from.dy.toFixed(1)}px) scale(0.72)`;
+          anim.style.opacity = "0.4";
+          requestAnimationFrame(() => {
+            requestAnimationFrame(() => {
+              anim.classList.add("cluster-anim-spring");
+              anim.style.transition = "";
+              anim.style.transform = "translate(0px, 0px) scale(1)";
+              anim.style.opacity = "1";
+            });
+          });
+        } else if (anim && transitions.mergedKeys.has(g.key)) {
+          anim.classList.add("cluster-pop");
+        }
+      }
+    }
+
+    // Transient merge ghosts gliding inward into the new merged pill
+    if (!reduced && transitions.mergeGhosts.length) {
+      for (const gh of transitions.mergeGhosts) {
+        const ghostEl = document.createElement("div");
+        ghostEl.setAttribute("aria-hidden", "true");
+        ghostEl.style.cssText = "pointer-events:none;width:28px;height:28px;display:flex;align-items:center;justify-content:center";
+        const dot = document.createElement("span");
+        dot.className = "cluster-ghost";
+        dot.style.background = gh.tier === "CONFIRMED" ? "#B91C1C" : gh.tier === "LIKELY" ? "#B45309" : "#475569";
+        ghostEl.appendChild(dot);
+        const m = new maplibregl.Marker({ element: ghostEl, anchor: "center" }).setLngLat([gh.fromLng, gh.fromLat]).addTo(map);
+        requestAnimationFrame(() => {
+          dot.style.transform = `translate(${gh.dx.toFixed(1)}px, ${gh.dy.toFixed(1)}px) scale(0.55)`;
+          dot.style.opacity = "0";
+        });
+        const rec = {
+          m,
+          timer: setTimeout(() => { m.remove(); ghostMk.current.delete(rec); }, 250),
+        };
+        ghostMk.current.add(rec);
+      }
+    }
+
+    // Keyboard focus handoff: when an expanded super-cluster unmounts, focus the first expanded child marker.
+    if (pendingExpandFocus.current) {
+      const targetIds = new Set(pendingExpandFocus.current);
+      const child = [...clusterMk.current.values()].find((c) => c.memberIds.length === 1 && c.memberIds.some((id) => targetIds.has(id)));
+      if (child) {
+        pendingExpandFocus.current = null;
+        requestAnimationFrame(() => child.el.focus({ preventScroll: true }));
+      }
+    }
+  }
+
   /** Stations, rainfall stations, cluster pins, and NASA EONET markers. */
   function syncData() {
     const map = mapRef.current; if (!map || !ready.current) return;
     const { bundle: b, selectedId: sid } = latest.current;
     (map.getSource("stations") as maplibregl.GeoJSONSource | undefined)?.setData((b?.stations ?? { type: "FeatureCollection", features: [] }) as never);
     (map.getSource("rainfall-stations") as maplibregl.GeoJSONSource | undefined)?.setData((b?.rainfallStations ?? { type: "FeatureCollection", features: [] }) as never);
-
-    // Report-cluster pins
-    const want = new Map((b?.clusters.features ?? []).map((f) => [f.properties.id, f]));
-    const sig = (p: ClusterProps) => `${p.updated}|${p.count}|${p.maxDepth}|${p.tier}`;
-    for (const [id, x] of clusterMk.current) { const f = want.get(id); if (!f || x.sig !== sig(f.properties)) { x.m.remove(); clusterMk.current.delete(id); } }
-    for (const [id, f] of want) {
-      if (clusterMk.current.has(id)) continue;
-      const el = clusterElement(f.properties, id === sid); el.style.zIndex = "3";
-      el.addEventListener("click", (ev) => { ev.stopPropagation(); setReturnFocus(el); onSelectRef.current({ kind: "cluster", props: f.properties, coords: f.geometry.coordinates }); });
-      clusterMk.current.set(id, { el, m: new maplibregl.Marker({ element: el }).setLngLat(f.geometry.coordinates).addTo(map), sig: sig(f.properties) });
-    }
+    syncClusters();
 
     // NASA EONET v3 satellite events
     const wantEonet = new Map((b?.eonetEvents ?? []).map((ev) => [ev.id, ev]));
@@ -295,15 +414,17 @@ export function MapView({
   function syncVisibility() {
     const map = mapRef.current; if (!map || !ready.current) return;
     const { showStaleFaulty: bad, showNormal: normal, showRainfall: rf } = latest.current;
-    if (map.getLayer("st-inactive")) map.setLayoutProperty("st-inactive", "visibility", bad ? "visible" : "none");
-    if (map.getLayer("st-normal")) map.setLayoutProperty("st-normal", "visibility", normal ? "visible" : "none");
+    for (const id of ["st-inactive", "st-inactive-pin"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", bad ? "visible" : "none");
+    for (const id of ["st-normal", "st-normal-pin"]) if (map.getLayer(id)) map.setLayoutProperty(id, "visibility", normal ? "visible" : "none");
     if (map.getLayer("rf-stations")) map.setLayoutProperty("rf-stations", "visibility", rf ? "visible" : "none");
   }
 
-  /** Toggle keyless NASA GIBS WMTS raster overlays cleanly beneath station & warning layers. */
+  /** Toggle keyless NASA GIBS WMTS raster overlays cleanly beneath outlines and basemap labels. */
   function syncGibsLayers() {
     const map = mapRef.current; if (!map || !ready.current) return;
     const { gibsPrecip: precipOn, gibsFlood: floodOn } = latest.current;
+    const beforeLabel = findFirstLabelLayerId(map) ?? (map.getLayer("st-inactive") ? "st-inactive" : undefined);
+    const beforeRaster = map.getLayer("area-outline-casing") ? "area-outline-casing" : beforeLabel;
 
     const toggleLayer = (id: string, on: boolean, tileUrl: string, maxzoom: number, opacity: number) => {
       if (on) {
@@ -313,7 +434,7 @@ export function MapView({
         if (!map.getLayer(id)) {
           map.addLayer(
             { id, type: "raster", source: id, paint: { "raster-opacity": opacity, "raster-fade-duration": 180 } },
-            map.getLayer("st-inactive") ? "st-inactive" : undefined,
+            beforeRaster,
           );
         }
       } else {
@@ -326,16 +447,19 @@ export function MapView({
     toggleLayer("gibs-flood", floodOn, GIBS_LAYERS.nrtFlood3Day.tileUrl, GIBS_LAYERS.nrtFlood3Day.maxzoom, GIBS_LAYERS.nrtFlood3Day.opacity);
   }
 
-  /** Readings older than an hour: dim every status colour and hollow the normal dots so green cannot be read as "safe". */
+  /** Readings older than an hour: dim every status marker and hollow compact normal dots so green cannot be read as "safe". */
   function applyStale() {
     const map = mapRef.current; if (!map || !ready.current) return;
     const st = latest.current.stale;
-    for (const l of STATUS_LAYERS) {
-      if (!map.getLayer(l.id)) continue;
-      const o = st ? (l.status === "NORMAL" ? 0.12 : 0.45) : l.status === "NORMAL" ? NORMAL_OPACITY : l.opacity;
-      map.setPaintProperty(l.id, "circle-opacity", o);
-      map.setPaintProperty(l.id, "circle-stroke-opacity", st ? (l.status === "NORMAL" ? 0.7 : 0.45) : l.opacity);
-      if (l.status === "NORMAL") { map.setPaintProperty(l.id, "circle-stroke-color", st ? l.color : PALETTE[latest.current.theme].halo); map.setPaintProperty(l.id, "circle-stroke-width", st ? 1.5 : l.halo); }
+    if (map.getLayer("st-normal")) {
+      map.setPaintProperty("st-normal", "circle-opacity", st ? 0.14 : NORMAL_OPACITY);
+      map.setPaintProperty("st-normal", "circle-stroke-opacity", st ? 0.7 : 0.9);
+      map.setPaintProperty("st-normal", "circle-stroke-color", st ? "#10b981" : PALETTE[latest.current.theme].halo);
+      map.setPaintProperty("st-normal", "circle-stroke-width", st ? 1.5 : 1);
+    }
+    if (map.getLayer("st-normal-pin")) map.setPaintProperty("st-normal-pin", "icon-opacity", st ? 0.4 : 0.92);
+    for (const l of ELEVATED_PIN_LAYERS) {
+      if (map.getLayer(l.id)) map.setPaintProperty(l.id, "icon-opacity", st ? 0.5 : 1);
     }
   }
 
@@ -360,9 +484,11 @@ export function MapView({
         if (st.stopped) return;
         const k = queue.find((q) => !st.added.has(q)); if (k == null) return;
         const f = rd.frames[k]!;
+        const beforeLabel = findFirstLabelLayerId(map) ?? (map.getLayer("st-inactive") ? "st-inactive" : undefined);
+        const beforeRaster = map.getLayer("area-outline-casing") ? "area-outline-casing" : beforeLabel;
         map.addSource(`radar-${k}`, { type: "raster", tiles: [f.tileUrl.replace("/256/", "/512/")], tileSize: 512, maxzoom: Math.max(0, rd.maxzoom - 1), bounds: RADAR_BOUNDS });
         map.addLayer({ id: `radar-${k}`, type: "raster", source: `radar-${k}`,
-          paint: { "raster-opacity": k === latest.current.radarFrame ? 0.7 : 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 250, delay: 0 } } as never }, "st-inactive");
+          paint: { "raster-opacity": k === latest.current.radarFrame ? 0.7 : 0, "raster-fade-duration": 0, "raster-opacity-transition": { duration: 250, delay: 0 } } as never }, beforeRaster);
         if (k === latest.current.radarFrame) st.shown = k;
         st.added.add(k);
         st.timer = setTimeout(addNext, 4000);
@@ -402,11 +528,22 @@ export function MapView({
     map.addSource("rainfall-stations", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
     const live = ["==", ["get", "health"], "LIVE"] as never;
     map.addSource("area-outline", { type: "geojson", data: { type: "FeatureCollection", features: [] } });
-    map.addLayer({ id: "area-outline-casing", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pal.halo, "line-width": 6, "line-opacity": 0.85, "line-blur": 1 } });
-    map.addLayer({ id: "area-outline", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 3 } });
+    const beforeLabel = findFirstLabelLayerId(map);
+    map.addLayer(
+      { id: "area-outline-casing", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": pal.halo, "line-width": 6, "line-opacity": OUTLINE_CASING_OPACITY, "line-blur": 1 } },
+      beforeLabel,
+    );
+    map.addLayer(
+      { id: "area-outline", type: "line", source: "area-outline", layout: { "line-join": "round", "line-cap": "round" }, paint: { "line-color": ["get", "color"], "line-width": 3, "line-opacity": OUTLINE_LINE_OPACITY } },
+      beforeLabel,
+    );
 
-    map.addLayer({ id: "st-inactive", type: "circle", source: "stations", filter: ["!=", ["get", "health"], "LIVE"],
-      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 12, 6], "circle-color": "#94a3b8", "circle-opacity": 0.6, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
+    // Compact dots for Late/Offline and Normal gauges at country/regional zoom (z < 11), transitioning to teardrop pins at town zoom (z >= 11).
+    map.addLayer({ id: "st-inactive", type: "circle", source: "stations", maxzoom: 11, filter: ["!=", ["get", "health"], "LIVE"],
+      paint: { "circle-radius": ["interpolate", ["linear"], ["zoom"], 5, 2.5, 10.5, 5], "circle-color": "#64748b", "circle-opacity": 0.65, "circle-stroke-width": 1, "circle-stroke-color": pal.halo } });
+    map.addLayer({ id: "st-inactive-pin", type: "symbol", source: "stations", minzoom: 11, filter: ["!=", ["get", "health"], "LIVE"],
+      layout: { "icon-image": "pin-inactive", "icon-anchor": "bottom", "icon-size": 0.78, "icon-allow-overlap": false },
+      paint: { "icon-opacity": 0.85 } });
 
     // JPS rainfall-only stations (sky-to-indigo intensity ramp)
     map.addLayer({
@@ -423,16 +560,30 @@ export function MapView({
       },
     });
 
-    const add = (l: (typeof STATUS_LAYERS)[number]) => map.addLayer({ id: l.id, type: "circle", source: "stations", filter: ["all", live, ["==", ["get", "status"], l.status]],
-      paint: { "circle-radius": l.status === "NORMAL" ? NORMAL_RADIUS : radius(l.base), "circle-color": l.color, "circle-opacity": l.status === "NORMAL" ? NORMAL_OPACITY : l.opacity, "circle-stroke-width": l.halo, "circle-stroke-color": pal.halo, "circle-stroke-opacity": l.opacity } });
-    add(STATUS_LAYERS[0]); add(STATUS_LAYERS[1]); add(STATUS_LAYERS[2]); add(STATUS_LAYERS[3]);
-    map.addLayer({ id: "st-core", type: "circle", source: "stations", filter: ["all", live, ["in", ["get", "status"], ["literal", ["WARNING", "DANGER"]]]],
-      paint: { "circle-radius": ["match", ["get", "status"], "DANGER", 4.2, 2.8] as never, "circle-color": "#ffffff" } });
+    map.addLayer({ id: "st-normal", type: "circle", source: "stations", maxzoom: 11, filter: ["all", live, ["==", ["get", "status"], "NORMAL"]],
+      paint: { "circle-radius": NORMAL_RADIUS, "circle-color": "#10b981", "circle-opacity": NORMAL_OPACITY, "circle-stroke-width": 1, "circle-stroke-color": pal.halo, "circle-stroke-opacity": 0.9 } });
+    map.addLayer({ id: "st-normal-pin", type: "symbol", source: "stations", minzoom: 11, filter: ["all", live, ["==", ["get", "status"], "NORMAL"]],
+      layout: { "icon-image": "pin-normal", "icon-anchor": "bottom", "icon-size": 0.84, "icon-allow-overlap": false },
+      paint: { "icon-opacity": 0.92 } });
+
+    // Ground-contact selection ring anchored at the pin tip coordinate
     map.addLayer({ id: "st-selected", type: "circle", source: "stations", filter: ["==", ["get", "id"], ""],
-      paint: { "circle-radius": 17, "circle-color": "rgba(0,0,0,0)", "circle-stroke-width": 2.5, "circle-stroke-color": pal.ring } });
+      paint: { "circle-radius": 13, "circle-color": "rgba(0,0,0,0)", "circle-stroke-width": 2.5, "circle-stroke-color": pal.ring } });
+
+    // Elevated stations (ALERT, WARNING, DANGER): GIS teardrop sprites at all zoom levels
+    for (const l of ELEVATED_PIN_LAYERS) {
+      map.addLayer({
+        id: l.id,
+        type: "symbol",
+        source: "stations",
+        filter: ["all", live, ["==", ["get", "status"], l.status]],
+        layout: { "icon-image": l.image, "icon-anchor": "bottom", "icon-size": l.size, "icon-allow-overlap": true, "icon-ignore-placement": true },
+        paint: { "icon-opacity": 1 },
+      });
+    }
 
     if (!bind) return;
-    for (const layer of ["st-normal", "st-alert", "st-warning", "st-danger", "st-inactive"]) {
+    for (const layer of ["st-normal", "st-normal-pin", "st-alert", "st-warning", "st-danger", "st-inactive", "st-inactive-pin"]) {
       map.on("click", layer, (e: maplibregl.MapLayerMouseEvent) => {
         const id = e.features?.[0]?.properties?.id;
         const f = latest.current.bundle?.stations.features.find((x) => x.properties.id === id);
@@ -495,16 +646,23 @@ export function MapView({
     let stationClicked = false;
     let bound = false;
     map.on("style.load", () => {
-      addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true;
-      radarSt.current.off?.(); if (radarSt.current.timer) clearTimeout(radarSt.current.timer); radarSt.current = freshRadar();
-      syncData(); syncVisibility(); applyStale(); syncGibsLayers(); syncRadar(); syncOutline(); syncWind();
-      map.setFilter("st-selected", ["==", ["get", "id"], latest.current.selectedId ?? ""]);
+      const gen = ++styleGen.current;
+      void registerPinImages(map, latest.current.theme).then(() => {
+        if (gen !== styleGen.current || mapRef.current !== map) return;
+        addDataLayers(map, latest.current.theme, () => { stationClicked = true; }, !bound); bound = true; ready.current = true;
+        radarSt.current.off?.(); if (radarSt.current.timer) clearTimeout(radarSt.current.timer); radarSt.current = freshRadar();
+        syncData(); syncVisibility(); applyStale(); syncGibsLayers(); syncRadar(); syncOutline(); syncWind();
+        map.setFilter("st-selected", ["==", ["get", "id"], latest.current.selectedId ?? ""]);
+      }).catch(console.error);
     });
     map.on("dataloading", () => setLoading(true));
     map.on("idle", () => setLoading(false));
     map.on("movestart", () => setHoverTip(null));
+    map.on("zoomend", () => syncClusters());
     map.on("click", () => { if (!stationClicked) onSelectRef.current(null); stationClicked = false; });
     return () => {
+      clearGhosts();
+      prevClusterGroups.current = [];
       clusterMk.current.forEach((x) => x.m.remove()); clusterMk.current.clear();
       eonetMk.current.forEach((x) => x.m.remove()); eonetMk.current.clear();
       windMk.current.forEach((x) => x.m.remove()); windMk.current.clear();
@@ -531,7 +689,7 @@ export function MapView({
   useEffect(syncRadar, [radar, radarOn, radarFrame]);
 
   useEffect(() => {
-    clusterMk.current.forEach((x, id) => { x.el.dataset.selected = String(id === selectedId); });
+    clusterMk.current.forEach((x) => { x.el.dataset.selected = String(x.memberIds.length === 1 && x.memberIds[0] === selectedId); });
     eonetMk.current.forEach((x, id) => { x.el.dataset.selected = String(id === selectedId); });
     const map = mapRef.current;
     if (map && ready.current) map.setFilter("st-selected", ["==", ["get", "id"], selectedId ?? ""]);

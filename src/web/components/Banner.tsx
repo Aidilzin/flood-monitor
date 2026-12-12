@@ -26,7 +26,7 @@ export function Banner({ lang, message, retryLabel, onRetry }: { lang: Lang; mes
       style={{ background: "var(--glass-bg-solid)" }}
     >
       <span className="flex h-6 w-6 shrink-0 items-center justify-center rounded-md bg-[var(--fui-elevated)] text-[var(--fui-ink-muted)]" aria-hidden>
-        <Info size={13} />
+        <Info size={14} strokeWidth={1.5} />
       </span>
       <span className="min-w-0 flex-1 text-[var(--fui-ink)]">
         {message}
@@ -41,7 +41,7 @@ export function Banner({ lang, message, retryLabel, onRetry }: { lang: Lang; mes
         aria-busy={busy}
         className="tap-coarse inline-flex h-7 shrink-0 cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--fui-border-strong)] bg-[var(--fui-surface)]/80 px-2.5 text-xs font-semibold text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-elevated)] active:bg-[var(--fui-border)] disabled:cursor-wait"
       >
-        {busy ? <Loader2 size={12} className="animate-spin" aria-hidden /> : <RefreshCw size={12} aria-hidden />}
+        {busy ? <Loader2 size={13} strokeWidth={1.5} className="animate-spin" aria-hidden /> : <RefreshCw size={13} strokeWidth={1.5} aria-hidden />}
         <span>{busy ? t(lang, "retrying") : retryLabel}</span>
       </button>
     </div>

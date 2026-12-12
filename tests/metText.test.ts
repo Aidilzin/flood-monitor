@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { metStateKey, parseMetText } from "../src/web/metText";
+import { extractMetConditions, metStateKey, parseMetFallback, parseMetText } from "../src/web/metText";
 import fx from "./fixtures/met-warning.json";
 
 describe("parseMetText", () => {
@@ -75,5 +75,28 @@ describe("parseMetText with several clauses (real 2026-12-11 texts)", () => {
   });
   it("falls back (null) rather than turn sentence text into a place", () => {
     expect(parseMetText("Strong winds are expected over the waters of Lahad Datu until 5: 00 AM; Friday • Samui")).toBeNull();
+  });
+  it("extracts structured wind, wave, and boat hazard metrics from EN and BM notes", () => {
+    const en = extractMetConditions(parseMetText(multi.marine.textEn)!.sections[0]!.note);
+    expect(en.conditions).toEqual([
+      { kind: "wind", label: "Wind speed", value: "≤ 50 km/h" },
+      { kind: "wave", label: "Wave height", value: "≤ 3.5 m" },
+      { kind: "hazard", label: "Hazard", value: "Dangerous to small boats" },
+    ]);
+    expect(en.rest).toBeUndefined();
+
+    const bm = extractMetConditions(parseMetText(multi.marine.textBm)!.sections[0]!.note);
+    expect(bm.conditions).toEqual([
+      { kind: "wind", label: "Angin kencang", value: "≤ 50 km/j" },
+      { kind: "wave", label: "Ketinggian ombak", value: "≤ 3.5 m" },
+      { kind: "hazard", label: "Risiko", value: "Berbahaya kepada bot-bot kecil" },
+    ]);
+  });
+  it("structures fallback text by calming ALL-CAPS, splitting sections, and extracting bullets & conditions", () => {
+    const fb = parseMetFallback("SECTION A: FOR MALAYSIAN WATERS 1) STRONG WIND AND ROUGH SEAS WARNING OVER EASTERN WATERS. Perlis • Kedah • Penang. This condition may cause strong winds up to 50 kmph and rough seas with wave height up to 3.5 metres.");
+    expect(fb).toHaveLength(1);
+    expect(fb[0]!.label).toBe("Section A · Malaysian Waters");
+    expect(fb[0]!.conditions.map((c) => c.kind)).toEqual(["wind", "wave"]);
+    expect(fb[0]!.items.length).toBeGreaterThanOrEqual(2);
   });
 });

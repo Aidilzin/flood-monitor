@@ -72,6 +72,9 @@ const dict = {
   rainWarningTag: { en: "Rain / Storm", bm: "Hujan / Ribut" },
   windWarningTag: { en: "Strong Wind / Sea", bm: "Angin Kencang / Laut" },
   tapStateToZoom: { en: "Tap any state to zoom on the map.", bm: "Ketik mana-mana negeri untuk zum di peta." },
+  metSourceAttribution: { en: "Source: Malaysian Meteorological Department (MetMalaysia)", bm: "Sumber: Jabatan Meteorologi Malaysia (MetMalaysia)" },
+  areasCount: { en: "areas", bm: "kawasan" },
+  conditionsHeading: { en: "Expected conditions", bm: "Keadaan dijangka" },
   // stepper
   ofWord: { en: "of", bm: "daripada" },
   prevGauge: { en: "Previous", bm: "Sebelumnya" },
@@ -272,7 +275,7 @@ const dict = {
   legendDanger: { en: "Above the danger threshold. Pulsing ring on the map.", bm: "Melebihi ambang bahaya. Cincin berdenyut pada peta." },
   legendGrey: { en: "Grey dot: late or silent gauge (hidden unless turned on in Layers).", bm: "Titik kelabu: tolok lewat atau senyap (disembunyikan kecuali dihidupkan dalam Lapisan)." },
   legendEonet: { en: "Diamond pin: NASA EONET regional satellite flood or severe storm event.", bm: "Pin berlian: kejadian banjir atau ribut teruk satelit serantau NASA EONET." },
-  legendPin: { en: "Round pin with letter: community flood reports (U unverified, L likely, C confirmed).", bm: "Pin bulat berhuruf: laporan banjir komuniti (U belum disahkan, L berkemungkinan, C disahkan)." },
+  legendPin: { en: "Teardrop pin & count pill: community flood reports with anatomical water-depth icon (slate unverified, amber likely, red confirmed).", bm: "Pin titisan & pil kiraan: laporan banjir komuniti dengan ikon kedalaman air (kelabu belum disahkan, kuning berkemungkinan, merah disahkan)." },
   legendRadar: { en: "Rain radar & NASA GIBS: observed rain radar (past 2h), IMERG satellite precipitation, and 3-day MODIS NRT flood extent (cloud-sensitive).", bm: "Radar hujan & NASA GIBS: radar hujan cerapan (2j lepas), kerpasan satelit IMERG, dan liputan banjir 3 hari MODIS NRT (sensitif awan)." },
   credits: { en: "Data sources & attribution", bm: "Sumber data & penghargaan" },
   informational: { en: "Informational only. Not an official warning service: follow NADMA, JPS and MetMalaysia instructions.", bm: "Untuk makluman sahaja. Bukan perkhidmatan amaran rasmi: ikut arahan NADMA, JPS dan MetMalaysia." },

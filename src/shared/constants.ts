@@ -55,14 +55,14 @@ export const GIBS_LAYERS = {
     tileMatrixSet: "GoogleMapsCompatible_Level6",
     maxzoom: 6,
     tileUrl: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/IMERG_Precipitation_Rate/default/default/GoogleMapsCompatible_Level6/{z}/{y}/{x}.png",
-    opacity: 0.62,
+    opacity: 0.38,
   },
   nrtFlood3Day: {
     id: "MODIS_Combined_Flood_3-Day",
     tileMatrixSet: "GoogleMapsCompatible_Level9",
     maxzoom: 9,
     tileUrl: "https://gibs.earthdata.nasa.gov/wmts/epsg3857/best/MODIS_Combined_Flood_3-Day/default/default/GoogleMapsCompatible_Level9/{z}/{y}/{x}.png",
-    opacity: 0.68,
+    opacity: 0.4,
   },
 } as const;
 

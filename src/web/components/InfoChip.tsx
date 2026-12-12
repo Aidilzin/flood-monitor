@@ -26,7 +26,7 @@ export function InfoChip({ lang }: { lang: Lang }) {
         aria-expanded={open}
         aria-controls="credits"
       >
-        <Info size={14} aria-hidden />{t(lang, "info")}
+        <Info size={15} strokeWidth={1.5} aria-hidden />{t(lang, "info")}
       </button>
       <div
         id="credits"
@@ -35,7 +35,7 @@ export function InfoChip({ lang }: { lang: Lang }) {
         className="sheet glass r-sheet absolute bottom-full right-0 mb-2 max-h-[calc(100dvh-14rem)] w-[min(24rem,calc(100vw-2rem))] overflow-y-auto p-4 text-xs leading-relaxed md:max-h-[72vh]"
         style={{ background: "var(--glass-bg-solid)" }}
       >
-        <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeInfo")}><X size={16} aria-hidden /></button>
+        <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeInfo")}><X size={16} strokeWidth={1.5} aria-hidden /></button>
         <p className="pr-9 font-semibold">{t(lang, "legendTitle")}</p>
         <ul className="mt-1.5 space-y-1.5">
           {LEGEND.map(([k, c, n, d]) => (

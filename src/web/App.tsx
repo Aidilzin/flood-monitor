@@ -1,10 +1,10 @@
-import { Plus } from "lucide-react";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { fetchOutlines, fetchRadar, fetchSnapshot, fetchWindGrid } from "./api";
 import { Banner } from "./components/Banner";
 import { dataAge, Dock, type Attention, type DockPanel, type Severity } from "./components/Dock";
 import { Drawer, type Cycle } from "./components/Drawer";
 import { ForecastSheet } from "./components/ForecastSheet";
+import { ReportFloodIcon } from "./components/icons/BnjrIcons";
 import { InfoChip } from "./components/InfoChip";
 import { MapView, type MapHandle } from "./components/MapView";
 import { ReportModal } from "./components/ReportModal";
@@ -218,9 +218,13 @@ export default function App() {
     setForecastTarget({ title: pt.name, lat: pt.lat, lng: pt.lng, state: pt.state });
   }
 
-  function openAreaForecast() {
+  function toggleAreaForecast() {
     setSel(null);
     setDockPanel("none");
+    if (forecastTarget !== null) {
+      setForecastTarget(null);
+      return;
+    }
     const bbox = areaBbox(stations, area);
     const lat = userPos?.lat ?? (bbox[1] + bbox[3]) / 2;
     const lng = userPos?.lng ?? (bbox[0] + bbox[2]) / 2;
@@ -334,14 +338,15 @@ export default function App() {
       <div ref={bottomRef} className={`hud-bottom pointer-events-none absolute z-10 flex flex-col gap-2 md:flex-row md:items-end md:justify-between [&>*]:pointer-events-auto ${sheetOpen ? "max-md:hidden" : ""}`} style={{ left: edge.left, right: edge.right, bottom }}>
         {!reporting && (
           // Shrink-wraps its visible controls: with the severity pills hidden (fallback/empty), flex-1 left a long blank bar.
-          <div className="dock-wrap min-w-0 md:w-fit md:max-w-[min(54rem,calc(100vw-2rem))]">
+          <div className="dock-wrap min-w-0 md:w-fit md:max-w-[min(64rem,calc(100vw-16rem))]">
             <Dock
               bundle={bundle}
               lang={lang}
               error={loadErr}
               activePanel={dockPanel}
               onPanel={setDockPanel}
-              onOpenForecast={openAreaForecast}
+              forecastOpen={forecastTarget !== null}
+              onToggleForecast={toggleAreaForecast}
               onOpenReport={() => { setSel(null); setForecastTarget(null); setReporting(true); }}
               radarOn={radarOn}
               onRadar={setRadarVisible}
@@ -380,7 +385,7 @@ export default function App() {
           <div className="dock-cta-row hidden items-center justify-end gap-2 md:ml-auto md:flex">
             <InfoChip lang={lang} />
             <button type="button" onClick={() => { setDockPanel("none"); setReporting(true); }} className="btn btn-primary r-dock !min-h-[48px] gap-2 px-4 text-sm">
-              <Plus size={18} aria-hidden />{t(lang, "report")}
+              <ReportFloodIcon size={18} />{t(lang, "report")}
             </button>
           </div>
         )}

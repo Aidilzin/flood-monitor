@@ -150,17 +150,70 @@ if (!ingest.ok) fail(`ingest-jps answered HTTP ${ingest.status}: ${summary.error
 console.log(`  ingest-jps: jps=${summary.jps} stations=${summary.stations} history+=${summary.historyRowsWritten} clusters=${summary.clusters} warnings=${summary.warnings} eonet=${summary.eonet}`);
 if (summary.errors?.length) console.log(`  (non-fatal upstream notes: ${summary.errors.join("; ").slice(0, 300)})`);
 
-// ---------- 4. Read back ----------
-const snap = await (await fetch(`${origin}/api/snapshot?v=${Date.now()}`)).json();
+// ---------- 4. Fallback local MET warning if live MET returned 0 ----------
+let snap = await (await fetch(`${origin}/api/snapshot?v=${Date.now()}`)).json();
+if ((snap?.warnings?.length ?? 0) === 0) {
+  const metFx = JSON.parse(readFileSync(path.join(root, "tests/fixtures/met-multiclause.json"), "utf8"));
+  const validFrom = iso(nowMs - 3600_000);
+  const validTo = iso(nowMs + 4 * 3600_000);
+  const issued = iso(nowMs - 3600_000);
+  const fallbackWarning = {
+    id: "SEED-MET-MARINE-001",
+    title: "Thunderstorms Warning",
+    headingEn: "Thunderstorms, heavy rain and strong winds over Malaysian waters & shipping",
+    headingBm: "Amaran ribut petir, hujan lebat dan angin kencang di perairan Malaysia & perkapalan",
+    textEn: metFx.marine.textEn,
+    textBm: metFx.marine.textBm,
+    instructionEn: "Small boats and coastal vessels should avoid open waters until conditions improve.",
+    instructionBm: "Bot-bot kecil dan kapal pesisir dinasihatkan mengelak perairan terbuka sehingga keadaan reda.",
+    validFrom,
+    validTo,
+    issued,
+    category: "wind",
+  };
+  const warnTmp = mkdtempSync(path.join(tmpdir(), "flood-seed-warn-"));
+  try {
+    const wrangler = path.join(root, "node_modules/wrangler/bin/wrangler.js");
+    const warnSql = path.join(warnTmp, "warn.sql");
+    writeFileSync(
+      warnSql,
+      `INSERT OR REPLACE INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (${[
+        fallbackWarning.id, fallbackWarning.headingEn, fallbackWarning.headingBm,
+        fallbackWarning.textEn, fallbackWarning.textBm, fallbackWarning.instructionEn, fallbackWarning.instructionBm,
+        validFrom, validTo, issued, 1, iso(nowMs),
+      ].map(sq).join(",")});\n`,
+    );
+    const d1Res = spawnSync(process.execPath, [wrangler, "d1", "execute", "flood-db", "--local", `--file=${warnSql}`], {
+      cwd: root, encoding: "utf8", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+    });
+    if (d1Res.status !== 0) fail(`fallback warning D1 insert failed:\n${(d1Res.stderr || d1Res.stdout || "").slice(-800)}`);
+
+    snap.warnings = [fallbackWarning];
+    const snapFile = path.join(warnTmp, "latest.json");
+    writeFileSync(snapFile, JSON.stringify(snap));
+    const r2Res = spawnSync(process.execPath, [wrangler, "r2", "object", "put", "flood-snapshots/latest.json", "--local", `--file=${snapFile}`, "--content-type=application/json"], {
+      cwd: root, encoding: "utf8", env: { ...process.env, CI: "1", WRANGLER_SEND_METRICS: "false" },
+    });
+    if (r2Res.status !== 0) fail(`fallback warning R2 update failed:\n${(r2Res.stderr || r2Res.stdout || "").slice(-800)}`);
+    console.log("  fallback MET warning seeded locally (live MET returned 0 active warnings)");
+  } finally {
+    rmSync(warnTmp, { recursive: true, force: true });
+  }
+  snap = await (await fetch(`${origin}/api/snapshot?v=${Date.now()}`)).json();
+}
+
+// ---------- 5. Read back ----------
 const features = snap?.stations?.features ?? [];
 const statuses = new Set(features.map((f) => f.properties.status));
 const clusters = snap?.clusters?.features?.length ?? 0;
+const warningsCount = snap?.warnings?.length ?? 0;
 const probeId = fixture.stations.find((s) => s.history)?.id;
 const hist = await (await fetch(`${origin}/api/stations/${encodeURIComponent(probeId)}/history`)).json();
 const problems = [];
 if (features.length !== fixture.stations.length) problems.push(`snapshot has ${features.length} stations, expected ${fixture.stations.length}`);
 for (const st of ["NORMAL", "ALERT", "WARNING", "DANGER"]) if (!statuses.has(st)) problems.push(`no ${st} station in snapshot`);
 if (clusters < 2) problems.push(`snapshot has ${clusters} report clusters, expected >= 2`);
+if (warningsCount < 1) problems.push(`snapshot has ${warningsCount} warnings, expected >= 1`);
 if ((hist.points?.length ?? 0) < 20) problems.push(`${probeId} history has ${hist.points?.length ?? 0} points, expected ~25`);
 if (problems.length) fail(`read-back failed:\n  - ${problems.join("\n  - ")}`);
-console.log(`  read-back OK: ${features.length} stations (${[...statuses].sort().join("/")}), ${clusters} clusters, ${hist.points.length} history points for ${probeId}`);
+console.log(`  read-back OK: ${features.length} stations (${[...statuses].sort().join("/")}), ${clusters} clusters, ${warningsCount} warning(s), ${hist.points.length} history points for ${probeId}`);

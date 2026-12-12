@@ -24,7 +24,7 @@ export function RadarBar({ lang, radar, frame, playing, loaded, onFrame, onPlayi
         <span className="flex items-center gap-1.5 text-[var(--fui-ink-muted)]">{t(lang, "light")}<span className="inline-block h-2 w-16 rounded-full" style={{ background: SCALE }} aria-hidden />{t(lang, "heavy")}</span>
       </div>
       <div className="flex items-center gap-2">
-        <button type="button" className="btn shrink-0 !px-0" disabled={!loaded.length} onClick={() => onPlaying(!playing)} aria-label={playing ? t(lang, "radarPause") : t(lang, "radarPlay")}>{playing ? <Pause size={18} aria-hidden /> : <Play size={18} aria-hidden />}</button>
+        <button type="button" className="btn shrink-0 !px-0" disabled={!loaded.length} onClick={() => onPlaying(!playing)} aria-label={playing ? t(lang, "radarPause") : t(lang, "radarPlay")}>{playing ? <Pause size={18} strokeWidth={1.5} aria-hidden /> : <Play size={18} strokeWidth={1.5} aria-hidden />}</button>
         <div className="min-w-0 flex-1">
           <input type="range" min={0} max={n - 1} value={frame} onChange={(e) => { onPlaying(false); onFrame(Number(e.target.value)); }}
             aria-label={t(lang, "radarTime")} aria-valuetext={label} className="h-11 w-full" style={{ accentColor: "var(--fui-signal-active)" }} />

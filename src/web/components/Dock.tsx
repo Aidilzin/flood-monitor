@@ -1,9 +1,23 @@
-import { AlertTriangle, Bell, Clock, CloudFog, Compass, Info, Layers, Plus, Satellite, Wind, X } from "lucide-react";
-import { useEffect, useRef } from "react";
+import { CloudFog, Info, X } from "lucide-react";
+import { useEffect, useRef, type ReactNode } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
 import type { Bundle, EonetEventItem, Feature, RadarData, RainfallStationProps } from "../types";
 import { firstVisible, setReturnFocus, useDismiss } from "../useDialog";
+import {
+  AlertsBellIcon,
+  CategoryWarningIcon,
+  FloodExtentIcon,
+  MapLayersIcon,
+  NormalGaugeIcon,
+  RainRadarIcon,
+  ReportFloodIcon,
+  SatelliteIcon,
+  SilentGaugeIcon,
+  TimerDurationIcon,
+  WeatherForecastIcon,
+  WindVectorsIcon,
+} from "./icons/BnjrIcons";
 import { RadarBar } from "./RadarBar";
 
 export type Severity = "DANGER" | "WARNING" | "ALERT";
@@ -25,7 +39,8 @@ interface Props {
   error: string | null;
   activePanel: DockPanel;
   onPanel: (p: DockPanel) => void;
-  onOpenForecast: () => void;
+  forecastOpen: boolean;
+  onToggleForecast: () => void;
   onOpenReport: () => void;
   radarOn: boolean;
   onRadar: (v: boolean) => void;
@@ -70,14 +85,17 @@ export function ageText(min: number, lang: Lang): string {
   return `${Math.floor(min / 60)} ${t(lang, "hrAgo")} ${min % 60} ${lang === "bm" ? "min lalu" : "min ago"}`;
 }
 
-function Switch({ checked, onChange, label, hint }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string }) {
+function Switch({ checked, onChange, label, hint, icon }: { checked: boolean; onChange: (v: boolean) => void; label: string; hint?: string; icon?: ReactNode }) {
   return (
     <label className="flex min-h-11 cursor-pointer items-start justify-between gap-3 py-1.5 text-sm font-medium">
-      <span className="min-w-0 flex-1">
-        <span className="block leading-snug">{label}</span>
-        {hint && <span className="mt-0.5 block text-[11px] font-normal leading-snug text-[var(--fui-ink-muted)]">{hint}</span>}
+      <span className="flex min-w-0 flex-1 items-start gap-2">
+        {icon && <span className="mt-0.5 shrink-0 text-[var(--fui-ink-muted)]">{icon}</span>}
+        <span className="min-w-0 flex-1">
+          <span className="block leading-snug">{label}</span>
+          {hint && <span className="mt-0.5 block text-[11px] font-normal leading-snug text-[var(--fui-ink-muted)]">{hint}</span>}
+        </span>
       </span>
-      <input type="checkbox" role="switch" checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
+      <input type="checkbox" role="switch" aria-checked={checked} checked={checked} onChange={(e) => onChange(e.target.checked)} className="peer sr-only" />
       <span aria-hidden className="relative mt-0.5 h-6 w-10 shrink-0 rounded-full border border-[var(--fui-ink-faint)] bg-[var(--fui-elevated)] transition-colors duration-[180ms] peer-checked:border-transparent peer-checked:bg-[var(--fui-signal-active)] peer-focus-visible:outline peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-[var(--fui-signal-active)] after:absolute after:left-0.5 after:top-0.5 after:h-5 after:w-5 after:rounded-full after:bg-[var(--fui-ink-muted)] after:transition-transform after:duration-[180ms] peer-checked:after:translate-x-4 peer-checked:after:bg-white" />
     </label>
   );
@@ -113,13 +131,13 @@ export function Dock(p: Props) {
       {/* Only a real, old sync timestamp is "stale"; no timestamp yet (loading) has no age to report. */}
       {age.level === "stale" && Number.isFinite(age.min) && !p.bundle?.fallbackMode && (
         <p role="status" className="dock-stale glass r-dock flex items-start gap-2 px-3 py-2 text-xs font-medium leading-snug">
-          <Clock size={15} className="mt-0.5 shrink-0" aria-hidden />
+          <TimerDurationIcon size={15} className="mt-0.5 shrink-0" />
           {t(p.lang, "staleBanner").replace("{age}", ageStr.replace(/\s*(ago|lalu)$/, ""))}
         </p>
       )}
       {noGauges && (
         <p role="status" className="dock-empty glass r-dock flex items-start gap-2 px-3 py-2 text-xs font-medium leading-snug">
-          <Info size={15} className="mt-0.5 shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
+          <Info size={15} strokeWidth={1.5} className="mt-0.5 shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
           {t(p.lang, "noGaugesReporting")}
         </p>
       )}
@@ -135,7 +153,7 @@ export function Dock(p: Props) {
         >
           <div className="flex items-center justify-between gap-2">
             <h2 ref={panelHeading} tabIndex={-1} className="text-sm font-semibold outline-none">{t(p.lang, "alertsBtn")} · {p.regionLabel}</h2>
-            <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeAlerts")}><X size={16} aria-hidden /></button>
+            <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeAlerts")}><X size={16} strokeWidth={1.5} aria-hidden /></button>
           </div>
 
           {/* Mobile severity quick-jump row inside Alerts */}
@@ -193,7 +211,7 @@ export function Dock(p: Props) {
           {/* Active NASA EONET Regional Events */}
           {p.eonetEvents.length > 0 && (
             <div className="mt-3 border-t border-[var(--fui-border)] pt-3">
-              <h3 className="lbl flex items-center gap-1.5"><Satellite size={12} aria-hidden />{t(p.lang, "eonetSectionTitle")}</h3>
+              <h3 className="lbl flex items-center gap-1.5"><SatelliteIcon size={14} />{t(p.lang, "eonetSectionTitle")}</h3>
               <ul className="mt-1 divide-y divide-[var(--fui-border)]">
                 {p.eonetEvents.map((ev) => (
                   <li key={ev.id}>
@@ -225,25 +243,25 @@ export function Dock(p: Props) {
         >
           <div className="flex items-center justify-between">
             <h2 ref={panelHeading} tabIndex={-1} className="text-sm font-semibold outline-none">{t(p.lang, "layersBtn")}</h2>
-            <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeFilters")}><X size={16} aria-hidden /></button>
+            <button type="button" className="btn -mr-2 !px-0" onClick={() => p.onPanel("none")} aria-label={t(p.lang, "closeFilters")}><X size={16} strokeWidth={1.5} aria-hidden /></button>
           </div>
 
           {/* Live Weather & Ground Layers */}
           <div className="mt-1 divide-y divide-[var(--fui-border)]">
-            <Switch checked={p.radarOn} onChange={p.onRadar} label={t(p.lang, "radar")} hint={t(p.lang, "past2h")} />
-            <Switch checked={p.showWind} onChange={p.onShowWind} label={t(p.lang, "showWind")} />
-            <Switch checked={p.showRainfall} onChange={p.onShowRainfall} label={t(p.lang, "showRainfall")} />
+            <Switch checked={p.radarOn} onChange={p.onRadar} label={t(p.lang, "radar")} hint={t(p.lang, "past2h")} icon={<RainRadarIcon size={16} />} />
+            <Switch checked={p.showWind} onChange={p.onShowWind} label={t(p.lang, "showWind")} icon={<WindVectorsIcon size={16} />} />
+            <Switch checked={p.showRainfall} onChange={p.onShowRainfall} label={t(p.lang, "showRainfall")} icon={<WeatherForecastIcon size={16} />} />
           </div>
 
           {/* NASA GIBS Satellite Overlays (off by default) */}
           <div className="mt-3 border-t border-[var(--fui-border)] pt-3">
-            <h3 className="lbl flex items-center gap-1.5"><Satellite size={12} aria-hidden />{t(p.lang, "satelliteHeading")}</h3>
+            <h3 className="lbl flex items-center gap-1.5"><SatelliteIcon size={14} />{t(p.lang, "satelliteHeading")}</h3>
             <div className="mt-1 divide-y divide-[var(--fui-border)]">
-              <Switch checked={p.gibsPrecip} onChange={p.onGibsPrecip} label={t(p.lang, "gibsPrecipLabel")} hint={t(p.lang, "gibsPrecipHint")} />
+              <Switch checked={p.gibsPrecip} onChange={p.onGibsPrecip} label={t(p.lang, "gibsPrecipLabel")} hint={t(p.lang, "gibsPrecipHint")} icon={<SatelliteIcon size={16} />} />
               <div>
-                <Switch checked={p.gibsFlood} onChange={p.onGibsFlood} label={t(p.lang, "gibsFloodLabel")} />
+                <Switch checked={p.gibsFlood} onChange={p.onGibsFlood} label={t(p.lang, "gibsFloodLabel")} icon={<FloodExtentIcon size={16} />} />
                 <p className="mb-1.5 flex items-start gap-1.5 rounded-lg bg-[var(--fui-elevated)] p-2 text-[11px] leading-snug text-[var(--fui-ink-muted)]">
-                  <CloudFog size={13} className="mt-0.5 shrink-0" aria-hidden />
+                  <CloudFog size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden />
                   <span>{t(p.lang, "gibsFloodCloudCaveat")}</span>
                 </p>
               </div>
@@ -252,8 +270,8 @@ export function Dock(p: Props) {
 
           {/* River Gauge Visibility */}
           <div className="mt-3 border-t border-[var(--fui-border)] pt-3">
-            <Switch checked={p.showNormal} onChange={p.onShowNormal} label={t(p.lang, "showNormal")} />
-            <Switch checked={p.showBad} onChange={p.onShowBad} label={t(p.lang, "showStale")} hint={t(p.lang, "lateHelp")} />
+            <Switch checked={p.showNormal} onChange={p.onShowNormal} label={t(p.lang, "showNormal")} icon={<NormalGaugeIcon size={16} />} />
+            <Switch checked={p.showBad} onChange={p.onShowBad} label={t(p.lang, "showStale")} hint={t(p.lang, "lateHelp")} icon={<SilentGaugeIcon size={16} />} />
           </div>
 
           {c && (
@@ -280,26 +298,26 @@ export function Dock(p: Props) {
       <section aria-label={t(p.lang, "alertsIn")} id="alerts" tabIndex={-1} className="glass r-dock outline-none">
         {/* Mobile compact bar (<=15% sticky height cap) */}
         <div className="grid grid-cols-4 gap-1 p-1 md:hidden">
-          <button ref={alertsBtnMobile} type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
+          <button ref={alertsBtnMobile} type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "alerts"} aria-expanded={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
             <span className="relative">
-              {p.counts.DANGER > 0 ? <AlertTriangle size={18} style={{ color: "var(--st-danger)" }} aria-hidden /> : <Bell size={18} aria-hidden />}
+              {p.counts.DANGER > 0 ? <CategoryWarningIcon size={18} /> : <AlertsBellIcon size={18} />}
               {alertBadgeCount > 0 && <span className="mono absolute -right-2.5 -top-1 text-[10px] font-bold text-[var(--st-danger)]">{alertBadgeCount}</span>}
             </span>
             <span>{t(p.lang, "alertsBtn")}</span>
           </button>
-          <button type="button" className="btn flex-col !gap-0.5 !px-1 text-[11px]" onClick={() => { p.onPanel("none"); p.onOpenForecast(); }}>
-            <Compass size={18} aria-hidden />
+          <button type="button" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.forecastOpen} aria-expanded={p.forecastOpen} onClick={() => { p.onPanel("none"); p.onToggleForecast(); }}>
+            <WeatherForecastIcon size={18} />
             <span>{t(p.lang, "forecastBtn")}</span>
           </button>
-          <button type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "layers"} onClick={() => togglePanel("layers")}>
+          <button type="button" data-popover="dock-panel" className="btn flex-col !gap-0.5 !px-1 text-[11px]" aria-pressed={p.activePanel === "layers"} aria-expanded={p.activePanel === "layers"} onClick={() => togglePanel("layers")}>
             <span className="relative">
-              <Layers size={18} aria-hidden />
+              <MapLayersIcon size={18} />
               {activeOverlays > 0 && <span className="mono absolute -right-2 -top-1 text-[10px] font-bold text-[var(--fui-signal-active)]">{activeOverlays}</span>}
             </span>
             <span>{t(p.lang, "layersBtn")}</span>
           </button>
           <button type="button" className="btn btn-primary flex-col !gap-0.5 !px-1 text-[11px]" onClick={() => { p.onPanel("none"); p.onOpenReport(); }}>
-            <Plus size={18} aria-hidden />
+            <ReportFloodIcon size={18} />
             <span>{t(p.lang, "reportShort")}</span>
           </button>
         </div>
@@ -308,7 +326,7 @@ export function Dock(p: Props) {
         <div className="hidden flex-wrap items-center gap-2 p-1.5 md:flex">
           {m ? (
             <div role="status" aria-live="polite" className="dock-age num flex min-h-11 items-center gap-2 pl-2 pr-1" style={{ ["--live" as string]: age.level === "fresh" ? "var(--st-normal)" : "var(--fui-ink-faint)" }}>
-              {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <Clock size={14} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />}
+              {age.level === "fresh" ? <span className="live-dot" aria-hidden /> : <TimerDurationIcon size={15} className="shrink-0 text-[var(--fui-ink-muted)]" />}
               <span className="flex flex-col leading-tight">
                 <span className="text-[13px] font-semibold">
                   {m.jps_last_sync_utc ? `${t(p.lang, "dataAsOf")} ${fmtMyt(m.jps_last_sync_utc)} MYT` : t(p.lang, "gaugesUnavailable")}
@@ -338,16 +356,16 @@ export function Dock(p: Props) {
 
           <div className="dock-actions flex items-center gap-1.5">
             <button ref={alertsBtnDesktop} type="button" data-popover="dock-panel" className="btn" aria-pressed={p.activePanel === "alerts"} aria-expanded={p.activePanel === "alerts"} onClick={() => togglePanel("alerts")}>
-              <Bell size={16} aria-hidden />
+              <AlertsBellIcon size={16} />
               {t(p.lang, "alertsBtn")}
               {alertBadgeCount > 0 && <span className="mono text-xs text-[var(--fui-signal-active)]">({alertBadgeCount})</span>}
             </button>
-            <button type="button" className="btn" onClick={() => { p.onPanel("none"); p.onOpenForecast(); }}>
-              <Wind size={16} aria-hidden />
+            <button type="button" className="btn" aria-pressed={p.forecastOpen} aria-expanded={p.forecastOpen} onClick={() => { p.onPanel("none"); p.onToggleForecast(); }}>
+              <WeatherForecastIcon size={16} />
               {t(p.lang, "forecastBtn")}
             </button>
             <button type="button" data-popover="dock-panel" className="btn" aria-pressed={p.activePanel === "layers"} aria-expanded={p.activePanel === "layers"} onClick={() => togglePanel("layers")}>
-              <Layers size={16} aria-hidden />
+              <MapLayersIcon size={16} />
               {t(p.lang, "layersBtn")}
               {activeOverlays > 0 && <span className="mono text-xs text-[var(--fui-signal-active)]">({activeOverlays})</span>}
             </button>

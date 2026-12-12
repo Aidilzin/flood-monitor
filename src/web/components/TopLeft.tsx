@@ -1,13 +1,24 @@
-import { Check, ChevronDown, CloudLightning, LocateFixed, MapPin, Search, Waves, Wind, X } from "lucide-react";
+import { Check, ChevronDown, LocateFixed, Search, X } from "lucide-react";
 import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import { fmtMyt } from "../../shared/time";
 import { t, type Lang } from "../i18n";
-import { metStateKey, metTextLines, parseMetText, type MetArea, type MetSection } from "../metText";
+import { metStateKey, parseMetFallback, parseMetText, type MetArea, type MetCondition, type MetFallbackSection, type MetSection } from "../metText";
 import { areaLabel, stateLabel, ZONE_IDS, ZONE_LABEL, ZONES, zoneOf, type Area, type StationFeature, type ZoneId } from "../regions";
 import type { EonetEventItem, Feature, RainfallStationProps, WarningItem } from "../types";
 import { firstVisible, isRestoringFocus, setReturnFocus, useDismiss } from "../useDialog";
 import type { Severity } from "./Dock";
 import { Emergency } from "./Emergency";
+import {
+  CategoryWarningIcon,
+  HazardLevelIcon,
+  MapPinIcon,
+  MaritimeVesselIcon,
+  NauticalAnchorIcon,
+  TimerDurationIcon,
+  WaveHeightIcon,
+  WeatherForecastIcon,
+  WindSpeedIcon,
+} from "./icons/BnjrIcons";
 
 type Counts = Record<Severity, number>;
 const DOTS: [Severity, string][] = [["DANGER", "var(--dot-danger)"], ["WARNING", "var(--dot-warning)"], ["ALERT", "var(--dot-alert)"]];
@@ -154,7 +165,7 @@ export function AreaBar({
       {/* relative z-20: anchors the search popover, and lifts the island's own stacking context (backdrop-filter) above the banners below it. */}
       <div className="glass r-dock relative z-20 flex w-fit max-w-full items-center gap-1 p-1 md:gap-1.5 md:p-1.5">
         <h1 className="flex shrink-0 items-center gap-1.5 pl-1 pr-0.5">
-          <span className="flex h-6 w-6 items-center justify-center rounded-md md:h-7 md:w-7 md:rounded-lg" style={{ background: "var(--fui-elevated)", color: "var(--fui-ink)" }} aria-hidden><Waves size={14} className="md:h-4 md:w-4" /></span>
+          <span className="flex h-6 w-6 items-center justify-center rounded-md md:h-7 md:w-7 md:rounded-lg" style={{ background: "var(--fui-elevated)", color: "var(--fui-ink)" }} aria-hidden><WaveHeightIcon size={15} className="md:h-4 md:w-4" /></span>
           {/* Wordmark is visually hidden below 640px so the region label fits at 320px; it stays the heading's accessible name. */}
           <span className="sr-only text-[13px] font-bold tracking-wide sm:not-sr-only md:text-sm">{t(lang, "brand")}</span>
         </h1>
@@ -170,9 +181,9 @@ export function AreaBar({
           onClick={() => { setOpen(!open); setSearchOpen(false); }}
           className="tap-coarse inline-flex h-8 min-w-0 max-w-[10.5rem] cursor-pointer items-center gap-1.5 rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2.5 text-xs font-semibold text-[var(--fui-ink)] transition-colors hover:bg-[var(--fui-border)] lg:hidden"
         >
-          <MapPin size={13} className="shrink-0 text-[var(--fui-signal-active)]" aria-hidden />
+          <MapPinIcon size={14} className="shrink-0" />
           <span className="truncate">{areaLabel(area, lang)}</span>
-          <ChevronDown size={13} className={`shrink-0 text-[var(--fui-ink-muted)] transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
+          <ChevronDown size={14} strokeWidth={1.5} className={`shrink-0 text-[var(--fui-ink-muted)] transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
         </button>
 
         {/* Instant Search Trigger (mobile) / Input (desktop) */}
@@ -185,10 +196,10 @@ export function AreaBar({
             aria-expanded={searchOpen}
             onClick={() => { setSearchOpen(!searchOpen); setOpen(false); setTimeout(() => searchInput.current?.focus(), 20); }}
           >
-            <Search size={15} aria-hidden />
+            <Search size={15} strokeWidth={1.5} aria-hidden />
           </button>
           <div className="hidden h-8 items-center rounded-lg border border-[var(--fui-border)] bg-[var(--fui-elevated)] px-2 md:flex">
-            <Search size={13} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
+            <Search size={14} strokeWidth={1.5} className="shrink-0 text-[var(--fui-ink-muted)]" aria-hidden />
             <input
               ref={desktopInput}
               type="search"
@@ -430,33 +441,296 @@ export function WarningChip({
         className="glass r-dock flex min-h-11 max-w-[min(28rem,calc(100vw-5.75rem))] items-center gap-2 px-3 text-left text-xs font-semibold"
         style={{ borderColor: `color-mix(in srgb, ${tone} 42%, transparent)` }}
       >
-        {rainCount > 0 ? <CloudLightning size={15} aria-hidden className="shrink-0" style={{ color: tone }} /> : <Wind size={15} aria-hidden className="shrink-0" style={{ color: tone }} />}
+        {rainCount > 0 ? <WeatherForecastIcon size={16} className="shrink-0" /> : <WindSpeedIcon size={16} className="shrink-0" />}
         <span className="truncate">{summaryParts.join(" · ")}</span>
-        <ChevronDown size={15} aria-hidden className={`ml-auto shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
+        <ChevronDown size={15} strokeWidth={1.5} aria-hidden className={`ml-auto shrink-0 transition-transform duration-[180ms] ${open ? "rotate-180" : ""}`} />
       </button>
       {open && (
         <div
           id="warn-panel"
           data-popover="warning"
-          className="warn-panel sheet r-sheet glass relative z-30 max-h-[min(56dvh,calc(100dvh-13rem))] w-[min(26rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed"
+          role="dialog"
+          aria-label={t(lang, "warnings")}
+          className="warn-panel sheet r-sheet glass relative z-30 max-h-[min(60dvh,calc(100dvh-13rem))] w-[min(27rem,calc(100vw-5.75rem))] overflow-y-auto overscroll-contain p-4 text-sm leading-relaxed"
           style={{ background: "var(--glass-bg-solid)" }}
         >
-          <button type="button" className="btn absolute right-1 top-1 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeWarning")}><X size={16} aria-hidden /></button>
-          <p className="mb-2 pr-8 text-xs text-[var(--fui-ink-muted)]">{t(lang, "tapStateToZoom")}</p>
-          {warnings.map((w, i) => (
-            <WarningBody
-              key={w.id}
-              w={w}
-              p={parsed[i] ?? null}
-              lang={lang}
-              areaStates={areaStates}
-              onPickState={(st) => { setOpen(false); onSelectState(st); }}
-            />
-          ))}
+          <div className="flex items-center justify-between gap-2 pb-1">
+            <p className="text-xs text-[var(--fui-ink-muted)]">{t(lang, "tapStateToZoom")}</p>
+            <button type="button" className="btn -mr-2 -mt-1 shrink-0 !px-0" onClick={() => setOpen(false)} aria-label={t(lang, "closeWarning")}><X size={16} strokeWidth={1.5} aria-hidden /></button>
+          </div>
+          <div className="mt-1 space-y-3">
+            {warnings.map((w, i) => (
+              <WarningBody
+                key={w.id}
+                w={w}
+                p={parsed[i] ?? null}
+                lang={lang}
+                areaStates={areaStates}
+                defaultExpanded={i === 0}
+                collapsible={warnings.length > 1}
+                onPickState={(st) => { setOpen(false); onSelectState(st); }}
+              />
+            ))}
+          </div>
           <Emergency lang={lang} className="mt-3 w-full" />
+          <p className="mt-3 border-t border-[var(--fui-border)] pt-2 text-[11px] text-[var(--fui-ink-muted)]">
+            {t(lang, "metSourceAttribution")}
+          </p>
         </div>
       )}
     </div>
+  );
+}
+
+function ConditionBadges({ conditions }: { conditions: MetCondition[] }) {
+  if (!conditions.length) return null;
+  return (
+    <div className="mt-2.5 grid grid-cols-1 gap-1.5 sm:grid-cols-2">
+      {conditions.map((c, idx) => {
+        const isHazard = c.kind === "hazard";
+        const icon = c.kind === "wind" ? <WindSpeedIcon size={15} className="shrink-0" />
+          : c.kind === "wave" ? <WaveHeightIcon size={15} className="shrink-0" />
+          : <HazardLevelIcon size={15} className="shrink-0" />;
+        return (
+          <div
+            key={`${c.kind}-${idx}`}
+            className={`flex items-start gap-2 rounded-lg border px-2.5 py-2 text-xs ${isHazard ? "sm:col-span-2" : ""}`}
+            style={{
+              background: isHazard ? "color-mix(in srgb, var(--st-danger) 8%, transparent)" : "var(--fui-surface)",
+              borderColor: isHazard ? "color-mix(in srgb, var(--st-danger) 28%, transparent)" : "var(--fui-border)",
+            }}
+          >
+            <span className="mt-0.5 shrink-0">{icon}</span>
+            <span className="min-w-0 flex-1 leading-snug">
+              <span className="block text-[11px] font-medium text-[var(--fui-ink-muted)]">{c.label}</span>
+              <span className={`mono block font-semibold ${isHazard ? "text-[var(--st-danger)]" : "text-[var(--fui-ink)]"}`}>{c.value}</span>
+            </span>
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function SectionIcon({ label, isWind }: { label?: string; isWind: boolean }) {
+  const s = (label ?? "").toLowerCase();
+  if (/shipping|perkapalan/.test(s)) return <MaritimeVesselIcon size={15} className="shrink-0" />;
+  if (/water|perairan|nautical|nautika/.test(s)) return <NauticalAnchorIcon size={15} className="shrink-0" />;
+  return isWind ? <WindSpeedIcon size={15} className="shrink-0" /> : <CategoryWarningIcon size={15} className="shrink-0" />;
+}
+
+function AreaChipList({ areas, onPickState }: { areas: MetArea[]; onPickState: (state: string) => void }) {
+  const plain = areas.filter((a) => a.districts.length === 0);
+  const detailed = areas.filter((a) => a.districts.length > 0);
+  return (
+    <div className="mt-2 space-y-2">
+      {plain.length > 0 && (
+        <ul className="flex flex-wrap gap-1.5">
+          {plain.map((a) => {
+            const key = metStateKey(a.state);
+            const clickable = Boolean(zoneOf(key));
+            return (
+              <li key={a.state}>
+                {clickable ? (
+                  <button
+                    type="button"
+                    onClick={() => onPickState(key)}
+                    className="inline-flex min-h-7 cursor-pointer items-center gap-1 rounded-full border border-[var(--fui-border-strong)] bg-[var(--fui-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--fui-ink)] transition-colors hover:border-[var(--fui-signal-active)] hover:text-[var(--fui-signal-active)]"
+                  >
+                    <MapPinIcon size={12} className="shrink-0" />
+                    <span>{a.state}</span>
+                  </button>
+                ) : (
+                  <span className="inline-flex min-h-7 items-center rounded-full border border-[var(--fui-border)] bg-[var(--fui-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--fui-ink)]">
+                    {a.state}
+                  </span>
+                )}
+              </li>
+            );
+          })}
+        </ul>
+      )}
+      {detailed.length > 0 && (
+        <ul className="space-y-1.5">
+          {detailed.map((a) => {
+            const key = metStateKey(a.state);
+            const clickable = Boolean(zoneOf(key));
+            return (
+              <li key={`${a.state}|${a.districts.join(",")}`} className="rounded-lg border border-[var(--fui-border)] bg-[var(--fui-surface)] px-2.5 py-1.5">
+                {clickable ? (
+                  <button type="button" onClick={() => onPickState(key)} className="inline-flex items-center gap-1 text-left text-xs font-semibold hover:text-[var(--fui-signal-active)] hover:underline">
+                    <MapPinIcon size={12} className="shrink-0" />
+                    <span>{a.state}</span>
+                  </button>
+                ) : (
+                  <span className="text-xs font-semibold">{a.state}</span>
+                )}
+                <p className="mt-0.5 text-xs leading-snug text-[var(--fui-ink-muted)]">{a.districts.join(", ")}</p>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+function WarningSectionBlock({
+  sec,
+  idx,
+  totalSections,
+  isWind,
+  lang,
+  tone,
+  isMine,
+  anyMine,
+  more,
+  onShowMore,
+  onPickState,
+}: {
+  sec: MetSection;
+  idx: number;
+  totalSections: number;
+  isWind: boolean;
+  lang: Lang;
+  tone: string;
+  isMine: (a: MetArea) => boolean;
+  anyMine: boolean;
+  more: boolean;
+  onShowMore: () => void;
+  onPickState: (state: string) => void;
+}) {
+  const collapsible = idx > 0 && totalSections > 1;
+  const [expanded, setExpanded] = useState(!collapsible);
+  const mine = sec.areas.filter(isMine);
+  const others = sec.areas.filter((a) => !isMine(a));
+  const titleText = sec.label ?? (sec.title ? sentenceCase(sec.title) : `${t(lang, "affected")} (${sec.areas.length})`);
+
+  const body = (
+    <div className={collapsible ? "mt-2.5 border-t border-[var(--fui-border)] pt-2.5" : "mt-2"}>
+      <p className="text-xs leading-relaxed text-[var(--fui-ink-muted)]">{introText(sec, totalSections > 1)}</p>
+      {sec.conditions && sec.conditions.length > 0 && <ConditionBadges conditions={sec.conditions} />}
+      {sec.noteRest && <p className="mt-2 text-xs leading-relaxed text-[var(--fui-ink-muted)]">{sec.noteRest}</p>}
+      {mine.length > 0 && (
+        <div className="mt-2.5">
+          <h4 className="lbl">{t(lang, "inYourArea")}</h4>
+          <AreaChipList areas={mine} onPickState={onPickState} />
+        </div>
+      )}
+      {others.length > 0 && (
+        <div className="mt-2.5">
+          <h4 className="lbl">{mine.length ? `${t(lang, "otherStates")} (${others.length})` : `${t(lang, "affected")} (${others.length})`}</h4>
+          {anyMine && !more ? (
+            <button type="button" className="btn mt-1 !min-h-8 text-xs" onClick={onShowMore}>{t(lang, "showMore")} {others.length}</button>
+          ) : (
+            <AreaChipList areas={others} onPickState={onPickState} />
+          )}
+        </div>
+      )}
+      {sec.until && totalSections > 1 && (
+        <p className="num mt-2.5 flex items-center gap-1.5 text-xs font-medium" style={{ color: tone }}>
+          <TimerDurationIcon size={14} className="shrink-0" />
+          <span>{t(lang, "until")} {sec.until}</span>
+        </p>
+      )}
+    </div>
+  );
+
+  return (
+    <section className="mt-2.5 rounded-xl border border-[var(--fui-border)] bg-[var(--fui-elevated)] p-3">
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--fui-ink)]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <SectionIcon label={sec.label} isWind={isWind} />
+            <span className="truncate">{titleText}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[var(--fui-ink-muted)]">
+            <span className="mono">{sec.areas.length} {t(lang, "areasCount")}</span>
+            <ChevronDown size={14} strokeWidth={1.5} className={`transition-transform duration-150 ${expanded ? "rotate-180" : ""}`} aria-hidden />
+          </span>
+        </button>
+      ) : (
+        <h3 className="flex items-center gap-2 text-xs font-semibold text-[var(--fui-ink)]">
+          <SectionIcon label={sec.label} isWind={isWind} />
+          <span className="min-w-0 flex-1">{titleText}</span>
+        </h3>
+      )}
+      {expanded && body}
+    </section>
+  );
+}
+
+function FallbackSectionBlock({
+  sec,
+  idx,
+  total,
+  isWind,
+  lang,
+  tone,
+}: {
+  sec: MetFallbackSection;
+  idx: number;
+  total: number;
+  isWind: boolean;
+  lang: Lang;
+  tone: string;
+}) {
+  const collapsible = idx > 0 && total > 1;
+  const [expanded, setExpanded] = useState(!collapsible);
+  const titleText = sec.label ?? sec.heading ?? `${t(lang, "affected")} (${sec.items.length})`;
+  return (
+    <section className="rounded-xl border border-[var(--fui-border)] bg-[var(--fui-elevated)] p-3">
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={expanded}
+          onClick={() => setExpanded((v) => !v)}
+          className="flex min-h-8 w-full cursor-pointer items-center justify-between gap-2 text-left text-xs font-semibold text-[var(--fui-ink)]"
+        >
+          <span className="flex min-w-0 items-center gap-2">
+            <SectionIcon label={sec.label ?? sec.heading} isWind={isWind} />
+            <span className="truncate">{titleText}</span>
+          </span>
+          <span className="flex shrink-0 items-center gap-1.5 text-[11px] font-medium text-[var(--fui-ink-muted)]">
+            {sec.items.length > 0 && <span className="mono">{sec.items.length} {t(lang, "areasCount")}</span>}
+            <ChevronDown size={14} strokeWidth={1.5} className={`transition-transform duration-150 ${expanded ? "rotate-180" : ""}`} aria-hidden />
+          </span>
+        </button>
+      ) : (sec.label || sec.heading) ? (
+        <h3 className="flex items-center gap-2 text-xs font-semibold text-[var(--fui-ink)]">
+          <SectionIcon label={sec.label ?? sec.heading} isWind={isWind} />
+          <span>{titleText}</span>
+        </h3>
+      ) : null}
+      {expanded && (
+        <div className={collapsible ? "mt-2.5 border-t border-[var(--fui-border)] pt-2.5" : ""}>
+          {sec.body.map((para, j) => (
+            <p key={j} className="mt-1.5 text-xs leading-relaxed text-[var(--fui-ink-muted)]">{para}</p>
+          ))}
+          {sec.conditions.length > 0 && <ConditionBadges conditions={sec.conditions} />}
+          {sec.items.length > 0 && (
+            <ul className="mt-2.5 flex flex-wrap gap-1.5">
+              {sec.items.map((item) => (
+                <li key={item} className="inline-flex min-h-7 items-center rounded-full border border-[var(--fui-border)] bg-[var(--fui-surface)] px-2.5 py-0.5 text-xs font-medium text-[var(--fui-ink)]">
+                  {item}
+                </li>
+              ))}
+            </ul>
+          )}
+          {sec.until && (
+            <p className="num mt-2.5 flex items-center gap-1.5 text-xs font-medium" style={{ color: tone }}>
+              <TimerDurationIcon size={14} className="shrink-0" />
+              <span>{t(lang, "until")} {sec.until}</span>
+            </p>
+          )}
+        </div>
+      )}
+    </section>
   );
 }
 
@@ -465,15 +739,20 @@ function WarningBody({
   p,
   lang,
   areaStates,
+  defaultExpanded = true,
+  collapsible = false,
   onPickState,
 }: {
   w: WarningItem;
   p: ReturnType<typeof parseMetText>;
   lang: Lang;
   areaStates: Set<string> | null;
+  defaultExpanded?: boolean;
+  collapsible?: boolean;
   onPickState: (state: string) => void;
 }) {
   const [more, setMore] = useState(false);
+  const [open, setOpen] = useState(defaultExpanded);
   const heading = sentenceCase((lang === "bm" ? w.headingBm : w.headingEn) ?? w.title ?? "");
   const isWind = w.category === "wind";
   const tone = isWind ? "var(--wx-wind)" : "var(--wx)";
@@ -486,54 +765,77 @@ function WarningBody({
   const instruction = lang === "bm" ? w.instructionBm : w.instructionEn;
   const isMine = (a: MetArea) => Boolean(areaStates?.has(metStateKey(a.state)));
   const anyMine = Boolean(p?.areas.some(isMine));
+  const fallbackSections = !p ? parseMetFallback((lang === "bm" ? w.textBm : w.textEn) ?? "") : [];
 
-  const row = (a: MetArea) => {
-    const key = metStateKey(a.state);
-    const clickable = Boolean(zoneOf(key));
-    return (
-      <li key={`${a.state}|${a.districts.join(",")}`} className="py-1.5">
-        {clickable ? (
-          <button type="button" onClick={() => onPickState(key)} className="text-left font-semibold underline-offset-2 hover:text-[var(--fui-signal-active)] hover:underline">
-            {a.state}
-          </button>
-        ) : (
-          <span className="font-semibold">{a.state}</span>
-        )}
-        {a.districts.length > 0 && <span className="block text-[13px] text-[var(--fui-ink-muted)]">{a.districts.join(", ")}</span>}
-      </li>
-    );
-  };
+  const headerContent = (
+    <div className="min-w-0 flex-1 text-left">
+      <p className="flex items-center gap-1.5 text-xs font-semibold" style={{ color: tone }}>
+        <CategoryWarningIcon size={14} className="shrink-0" />
+        <span>
+          {isWind ? t(lang, "windWarningTag") : t(lang, "rainWarningTag")}
+          {w.issued ? ` · ${t(lang, "issued")} ${fmtMyt(w.issued)} MYT` : ""}
+        </span>
+      </p>
+      <h2 className="mt-1 text-base font-semibold leading-snug text-[var(--fui-ink)]">{heading}</h2>
+      <p className="num mt-1 flex items-center gap-1.5 text-xs font-medium" style={{ color: tone }}>
+        <TimerDurationIcon size={14} className="shrink-0" />
+        <span>{span}{remain ? ` · ${remain}` : ""}</span>
+      </p>
+    </div>
+  );
 
   return (
-    <article className="pr-2 [&+article]:mt-4 [&+article]:border-t [&+article]:border-[var(--fui-border)] [&+article]:pt-4">
-      <p className="text-xs font-semibold" style={{ color: tone }}>
-        {isWind ? t(lang, "windWarningTag") : t(lang, "rainWarningTag")}
-        {w.issued ? ` · ${t(lang, "issued")} ${fmtMyt(w.issued)} MYT` : ""}
-      </p>
-      <h2 className="mt-0.5 text-base font-semibold leading-snug">{heading}</h2>
-      <p className="num mt-1 text-xs font-medium" style={{ color: tone }}>{span}{remain ? ` · ${remain}` : ""}</p>
-      {p ? (
-        p.sections.map((sec, i) => {
-          const mine = sec.areas.filter(isMine), others = sec.areas.filter((a) => !isMine(a));
-          const newLabel = sec.label && sec.label !== p.sections[i - 1]?.label;
-          return (
-            <section key={i} className={i > 0 ? "mt-3 border-t border-dashed border-[var(--fui-border)] pt-3" : ""}>
-              {newLabel && <h3 className="text-xs font-semibold">{sec.label}</h3>}
-              <p className="mt-1 text-xs text-[var(--fui-ink-muted)]">{introText(sec, p.sections.length > 1)}</p>
-              {mine.length > 0 && <><h3 className="lbl mt-3">{t(lang, "inYourArea")}</h3><ul className="divide-y divide-[var(--fui-border)]">{mine.map(row)}</ul></>}
-              <h3 className="lbl mt-3">{mine.length ? `${t(lang, "otherStates")} (${others.length})` : `${t(lang, "affected")} (${others.length})`}</h3>
-              {anyMine && !more
-                ? <button type="button" className="btn mt-1 text-xs" onClick={() => setMore(true)}>{t(lang, "showMore")} {others.length}</button>
-                : <ul className="divide-y divide-[var(--fui-border)]">{others.map(row)}</ul>}
-              {sec.until && p.sections.length > 1 && <p className="num mt-1 text-xs font-medium" style={{ color: tone }}>{t(lang, "until")} {sec.until}</p>}
-              {sec.note && <p className="mt-1 text-xs text-[var(--fui-ink-muted)]">{sec.note}</p>}
-            </section>
-          );
-        })
+    <article className="[&+article]:border-t [&+article]:border-[var(--fui-border)] [&+article]:pt-3">
+      {collapsible ? (
+        <button
+          type="button"
+          aria-expanded={open}
+          onClick={() => setOpen((v) => !v)}
+          className="flex w-full cursor-pointer items-start justify-between gap-2 text-left"
+        >
+          {headerContent}
+          <ChevronDown size={16} strokeWidth={1.5} className={`mt-1 shrink-0 text-[var(--fui-ink-muted)] transition-transform duration-150 ${open ? "rotate-180" : ""}`} aria-hidden />
+        </button>
       ) : (
-        <p className="mt-2 whitespace-pre-line text-xs">{metTextLines((lang === "bm" ? w.textBm : w.textEn) ?? "")}</p>
+        headerContent
       )}
-      {instruction && <p className="mt-3 text-xs font-semibold">{t(lang, "instruction")}: <span className="font-normal">{instruction}</span></p>}
+      {open && (
+        <div>
+          {p ? (
+            p.sections.map((sec, i) => (
+              <WarningSectionBlock
+                key={i}
+                sec={sec}
+                idx={i}
+                totalSections={p.sections.length}
+                isWind={isWind}
+                lang={lang}
+                tone={tone}
+                isMine={isMine}
+                anyMine={anyMine}
+                more={more}
+                onShowMore={() => setMore(true)}
+                onPickState={onPickState}
+              />
+            ))
+          ) : (
+            <div className="mt-2.5 space-y-2.5">
+              {fallbackSections.map((sec, i) => (
+                <FallbackSectionBlock key={i} sec={sec} idx={i} total={fallbackSections.length} isWind={isWind} lang={lang} tone={tone} />
+              ))}
+            </div>
+          )}
+          {instruction && (
+            <div className="mt-3 flex items-start gap-2 rounded-xl border border-[var(--fui-border-strong)] bg-[var(--fui-elevated)] p-3 text-xs leading-relaxed">
+              <HazardLevelIcon size={15} className="mt-0.5 shrink-0" />
+              <p className="min-w-0 flex-1">
+                <span className="font-semibold text-[var(--fui-ink)]">{t(lang, "instruction")}: </span>
+                <span className="text-[var(--fui-ink-muted)]">{instruction}</span>
+              </p>
+            </div>
+          )}
+        </div>
+      )}
     </article>
   );
 }

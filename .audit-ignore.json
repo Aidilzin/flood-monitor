@@ -1,0 +1,29 @@
+{
+  "waivers": [
+    {
+      "id": "SLOP-RAW-COLOR",
+      "path": "src/web/components/MapView.tsx",
+      "reason": "MapLibre WebGL paint specs take literal hex colors and cannot resolve CSS variables"
+    },
+    {
+      "id": "SLOP-RAW-COLOR",
+      "path": "src/web/regions.ts",
+      "reason": "MapLibre GeoJSON outline paint spec requires literal hex colors"
+    },
+    {
+      "id": "SLOP-RAW-COLOR",
+      "path": "src/web/components/RadarBar.tsx",
+      "reason": "RainViewer Universal Blue dBZ color scale (external meteorological palette)"
+    },
+    {
+      "id": "SLOP-RAW-COLOR",
+      "path": "src/web/components/MapMarkers.ts",
+      "reason": "WebGL SVG sprite textures rasterized via data:image/svg+xml cannot resolve CSS custom properties"
+    },
+    {
+      "id": "SLOP-RAW-COLOR",
+      "path": "src/web/components/TopLeft.tsx",
+      "reason": "CSS alpha mask-image gradient (#000 is opacity channel, not a palette color)"
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-import { ArrowLeft, Crosshair, Loader2, LocateFixed, X } from "lucide-react";
+import { ArrowLeft, CheckCircle2, Crosshair, Loader2, LocateFixed, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fetchConfig, postReport } from "../api";
 import { DEPTH_LABEL, t, type Lang } from "../i18n";
@@ -110,11 +110,11 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
     return (
       <section ref={bar} role="dialog" aria-label={t(lang, "report")} className={`${shell} gap-3 p-4 md:bottom-3`} style={{ background: "var(--glass-bg-solid)" }}>
         <div className="flex items-center justify-between"><h2 tabIndex={-1} className="text-lg font-semibold tracking-tight outline-none">{t(lang, "report")}</h2>
-          <button type="button" onClick={onClose} aria-label={t(lang, "cancelReport")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button></div>
+          <button type="button" onClick={onClose} aria-label={t(lang, "cancelReport")} className="btn -mr-2 !px-0"><X size={20} strokeWidth={1.5} aria-hidden /></button></div>
         <button type="button" onClick={useGps} disabled={gps === "busy"} className={`btn w-full !min-h-12 ${gps === "ok" ? "border-[var(--fui-border-strong)]" : "btn-primary"}`}>
-          {gps === "busy" ? <Loader2 className="animate-spin" size={18} aria-hidden /> : <LocateFixed size={18} aria-hidden />}{t(lang, "useGps")}
+          {gps === "busy" ? <Loader2 className="animate-spin" size={18} strokeWidth={1.5} aria-hidden /> : <LocateFixed size={18} strokeWidth={1.5} aria-hidden />}{t(lang, "useGps")}
         </button>
-        <p className="flex items-start gap-2 text-xs leading-snug text-[var(--fui-ink-muted)]"><Crosshair size={14} className="mt-0.5 shrink-0" aria-hidden />
+        <p className="flex items-start gap-2 text-xs leading-snug text-[var(--fui-ink-muted)]"><Crosshair size={14} strokeWidth={1.5} className="mt-0.5 shrink-0" aria-hidden />
           {gps === "err" ? t(lang, "gpsUnavailable") : gps === "ok" ? t(lang, "gpsSet") : ""}{gps === "ok" ? t(lang, "crosshairAfterGps") : t(lang, "crosshair")} {t(lang, "crosshairNote")}</p>
         <button type="button" className={`btn w-full !min-h-12 ${gps === "ok" ? "btn-primary" : "border-[var(--fui-border-strong)]"}`} onClick={() => { const c = map.current?.crosshairPoint(); if (c) { setPos(c); setStep(2); } }}>{t(lang, "next")}</button>
       </section>
@@ -124,11 +124,11 @@ export function ReportModal({ lang, map, onInset, onClose, onDone }: Props) {
   return (
     <section ref={bar} role="dialog" aria-modal="false" aria-label={t(lang, "report")} className={`${shell} max-h-[82dvh] md:top-3 md:bottom-3 md:max-h-none`} style={{ background: "var(--glass-bg-solid)" }}>
       <div className="flex items-center justify-between px-4 pt-3">
-        <button type="button" onClick={() => setStep(1)} className="btn !px-2 text-xs"><ArrowLeft size={16} aria-hidden />{t(lang, "changeLocation")}</button>
-        <button type="button" onClick={onClose} aria-label={t(lang, "close")} className="btn -mr-2 !px-0"><X size={20} aria-hidden /></button>
+        <button type="button" onClick={() => setStep(1)} className="btn !px-2 text-xs"><ArrowLeft size={16} strokeWidth={1.5} aria-hidden />{t(lang, "changeLocation")}</button>
+        <button type="button" onClick={onClose} aria-label={t(lang, "close")} className="btn -mr-2 !px-0"><X size={20} strokeWidth={1.5} aria-hidden /></button>
       </div>
       {done ? (
-        <div className="p-6 text-center safe-bottom"><p className="text-lg font-semibold text-[var(--st-normal)]">✓ {done}</p><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">{t(lang, "backToMap")}</button></div>
+        <div className="p-6 text-center safe-bottom"><p className="inline-flex items-center justify-center gap-2 text-lg font-semibold text-[var(--st-normal)]"><CheckCircle2 size={20} strokeWidth={1.5} aria-hidden />{done}</p><div><button type="button" onClick={onClose} className="btn btn-primary mt-4 px-8">{t(lang, "backToMap")}</button></div></div>
       ) : (
         <>
           <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 pb-3">

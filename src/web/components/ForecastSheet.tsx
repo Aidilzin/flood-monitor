@@ -1,9 +1,10 @@
-import { CloudRain, Compass, Droplets, Navigation, Wind, X } from "lucide-react";
+import { Compass, Droplets, Navigation, X } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { fetchLocationForecast } from "../api";
 import { t, type Lang } from "../i18n";
 import type { LocationForecastResult } from "../types";
 import { useDialog } from "../useDialog";
+import { WeatherForecastIcon, WindSpeedIcon } from "./icons/BnjrIcons";
 
 function compassDir(deg: number): string {
   const dirs = ["N", "NE", "E", "SE", "S", "SW", "W", "NW"];
@@ -172,7 +173,7 @@ export function ForecastContent({
       {/* Current Wind & Weather */}
       {cur && (
         <section className="border-t border-[var(--fui-border)] pt-3">
-          <h3 className="lbl flex items-center gap-1.5"><Wind size={13} aria-hidden />{t(lang, "currentConditions")}</h3>
+          <h3 className="lbl flex items-center gap-1.5"><WindSpeedIcon size={15} />{t(lang, "currentConditions")}</h3>
           <div className="mono mt-2 grid grid-cols-3 gap-2 text-xs">
             <div className="rounded-lg bg-[var(--fui-elevated)] p-2.5">
               <span className="block text-[11px] text-[var(--fui-ink-muted)]">{t(lang, "windSpeed")}</span>
@@ -180,6 +181,7 @@ export function ForecastContent({
                 {cur.windDirDeg != null && (
                   <Navigation
                     size={12}
+                    strokeWidth={1.5}
                     aria-hidden
                     style={{ transform: `rotate(${(cur.windDirDeg + 180) % 360}deg)`, color: "var(--fui-signal-active)" }}
                   />
@@ -205,7 +207,7 @@ export function ForecastContent({
       {/* Next 24h Rain & Wind */}
       {data.hourly.length > 0 && (
         <section className="border-t border-[var(--fui-border)] pt-3">
-          <h3 className="lbl flex items-center gap-1.5"><CloudRain size={13} aria-hidden />{t(lang, "next24hTitle")}</h3>
+          <h3 className="lbl flex items-center gap-1.5"><WeatherForecastIcon size={15} />{t(lang, "next24hTitle")}</h3>
           <HourlyRainChart hourly={data.hourly} lang={lang} />
         </section>
       )}
@@ -214,8 +216,11 @@ export function ForecastContent({
       {fl && (
         <section className="border-t border-[var(--fui-border)] pt-3">
           <div className="flex items-center justify-between gap-2">
-            <h3 className="lbl flex items-center gap-1.5"><Droplets size={13} aria-hidden />{t(lang, "glofasTitle")}</h3>
-            <span className="text-xs font-semibold" style={{ color: flTone }}>● {flLabel}</span>
+            <h3 className="lbl flex items-center gap-1.5"><Droplets size={14} strokeWidth={1.5} aria-hidden />{t(lang, "glofasTitle")}</h3>
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold" style={{ color: flTone }}>
+              <span className="inline-block h-2 w-2 rounded-full" style={{ background: flTone }} aria-hidden />
+              {flLabel}
+            </span>
           </div>
           <p className="mt-1 text-[11px] leading-snug text-[var(--fui-ink-muted)]">{t(lang, "glofasNote")}</p>
           <div className="mono mt-2 flex items-center justify-between text-xs">
@@ -229,7 +234,7 @@ export function ForecastContent({
       {/* Official MET Malaysia 7-Day Forecast */}
       {data.metForecast && data.metForecast.days.length > 0 && (
         <section className="border-t border-[var(--fui-border)] pt-3">
-          <h3 className="lbl flex items-center gap-1.5"><Compass size={13} aria-hidden />{t(lang, "met7DayTitle")} · {data.metForecast.locationName}</h3>
+          <h3 className="lbl flex items-center gap-1.5"><Compass size={14} strokeWidth={1.5} aria-hidden />{t(lang, "met7DayTitle")} · {data.metForecast.locationName}</h3>
           <ul className="mt-2 divide-y divide-[var(--fui-border)] text-xs">
             {data.metForecast.days.slice(0, 5).map((d) => (
               <li key={d.date} className="py-2">
@@ -288,7 +293,7 @@ export function ForecastSheet({
           <span className="lbl">{t(lang, "tabForecast")}</span>
           <h2 tabIndex={-1} className="truncate text-lg font-semibold leading-tight outline-none">{title}</h2>
         </div>
-        <button type="button" onClick={onClose} aria-label={t(lang, "closeForecast")} className="btn -mr-2 shrink-0 !px-0"><X size={20} aria-hidden /></button>
+        <button type="button" onClick={onClose} aria-label={t(lang, "closeForecast")} className="btn -mr-2 shrink-0 !px-0"><X size={20} strokeWidth={1.5} aria-hidden /></button>
       </div>
       <div className="mt-3">
         <ForecastContent lat={lat} lng={lng} district={district} state={state} lang={lang} />
