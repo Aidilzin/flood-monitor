@@ -3,7 +3,7 @@ import type {
 } from "../../shared/types";
 import { HISTORY_KEEP_MS, R2_KEYS, REPORT_RETAIN_MS } from "../../shared/constants";
 import { fetchJpsAll, mergeThresholds } from "../adapters/jps";
-import { dedupeWarnings, fetchWarnings, isActive, isDisplayableWarning, isRelevant, warningCategory } from "../adapters/met-warnings";
+import { dedupeWarnings, fetchWarnings, isActive, isDisplayableWarning, isRelevant, supersedeWarnings, warningCategory } from "../adapters/met-warnings";
 import { fetchEonetEvents } from "../adapters/nasa-eonet";
 import { buildClusters, type Place } from "./clustering";
 import { computeRiseRate } from "./rise";
@@ -23,7 +23,7 @@ export interface Corroboration { generated: string; elevated: ElevatedStation[];
 export interface SyncSummary {
   ok: boolean; jps: string; warnings: string; eonet: string;
   stations: number; rainfallStations: number; persisted: number; stationRowsWritten: number; historyRowsWritten: number;
-  warningsStored: number; eonetEvents: number; clusters: number; reportsPurged: number; ms: number; errors: string[];
+  warningsStored: number; warningsDeactivated: number; eonetEvents: number; clusters: number; reportsPurged: number; ms: number; errors: string[];
 }
 
 const chunk = <T,>(a: T[], n: number): T[][] => Array.from({ length: Math.ceil(a.length / n) }, (_, i) => a.slice(i * n, i * n + n));
@@ -111,28 +111,56 @@ async function syncStations(env: Env, all: StationRecord[], nowMs: number, sum: 
 /**
  * Idempotent: the fetched list is de-duplicated by id first, and the write is an upsert, so a feed that repeats a
  * warning (or a concurrent sync) can never abort the batch with a UNIQUE violation. Before this, one repeated MET
- * row failed the whole batch and no warning was stored at all. Only new ids and changed end times are written.
+ * row failed the whole batch and no warning was stored at all. Only new ids, changed end times and rows coming back
+ * from is_active=0 are written.
+ *
+ * Retirement (MET re-issues and cancels warnings; rows used to linger until valid_to):
+ * - Supersession, on every successful fetch: an active row with the same heading and valid_from as a kept record
+ *   but an older (or unknown) issued time is retired. Only the latest issue is current.
+ * - Reconciliation, only when `opts.reconcile` (a clean, complete feed; see fetchWarnings): every active row whose id
+ *   is not in the feed is retired. This also retires rows stored under the legacy id scheme.
+ * Never on a failed fetch: the caller does not call this at all, and `fetched === null` writes nothing.
  */
-export async function syncWarnings(env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary): Promise<void> {
-  if (fetched) {
-    const rel = dedupeWarnings(fetched.filter(isDisplayableWarning));
-    const known = new Map((await env.DB.prepare("SELECT id, valid_to_utc FROM weather_warnings").all<{ id: string; valid_to_utc: string | null }>()).results.map((r) => [r.id, r.valid_to_utc]));
-    const stmts = rel.filter((w) => !known.has(w.id) || known.get(w.id) !== w.valid_to_utc).map((w) =>
-      env.DB.prepare(`INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)
-         ON CONFLICT(id) DO UPDATE SET heading_en=excluded.heading_en,heading_bm=excluded.heading_bm,text_en=excluded.text_en,text_bm=excluded.text_bm,
-         instruction_en=excluded.instruction_en,instruction_bm=excluded.instruction_bm,valid_from_utc=excluded.valid_from_utc,valid_to_utc=excluded.valid_to_utc,
-         issued_at_utc=excluded.issued_at_utc,is_active=1,updated_at_utc=excluded.updated_at_utc`)
-        .bind(w.id, w.heading_en, w.heading_bm, w.text_en, w.text_bm, w.instruction_en, w.instruction_bm, w.valid_from_utc, w.valid_to_utc, w.issued_at_utc, nowIso));
-    sum.warningsStored = stmts.length;
-    stmts.push(env.DB.prepare("UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND valid_to_utc < ?").bind(nowIso, nowIso));
-    stmts.push(env.DB.prepare("DELETE FROM weather_warnings WHERE valid_to_utc < ?").bind(new Date(Date.parse(nowIso) - 7 * 864e5).toISOString()));
-    await env.DB.batch(stmts);
+export async function syncWarnings(
+  env: Env, fetched: WarningRecord[] | null, nowIso: string, sum: SyncSummary, opts: { reconcile?: boolean } = {},
+): Promise<void> {
+  if (!fetched) return;
+  const rel = supersedeWarnings(dedupeWarnings(fetched.filter(isDisplayableWarning)));
+  const known = new Map((await env.DB.prepare("SELECT id, valid_to_utc, is_active FROM weather_warnings")
+    .all<{ id: string; valid_to_utc: string | null; is_active: number }>()).results.map((r) => [r.id, r]));
+  const stmts: D1PreparedStatement[] = rel.filter((w) => {
+    const k = known.get(w.id);
+    return !k || k.valid_to_utc !== w.valid_to_utc || k.is_active !== 1;
+  }).map((w) =>
+    env.DB.prepare(`INSERT INTO weather_warnings (id,heading_en,heading_bm,text_en,text_bm,instruction_en,instruction_bm,valid_from_utc,valid_to_utc,issued_at_utc,is_active,updated_at_utc) VALUES (?,?,?,?,?,?,?,?,?,?,1,?)
+       ON CONFLICT(id) DO UPDATE SET heading_en=excluded.heading_en,heading_bm=excluded.heading_bm,text_en=excluded.text_en,text_bm=excluded.text_bm,
+       instruction_en=excluded.instruction_en,instruction_bm=excluded.instruction_bm,valid_from_utc=excluded.valid_from_utc,valid_to_utc=excluded.valid_to_utc,
+       issued_at_utc=excluded.issued_at_utc,is_active=1,updated_at_utc=excluded.updated_at_utc`)
+      .bind(w.id, w.heading_en, w.heading_bm, w.text_en, w.text_bm, w.instruction_en, w.instruction_bm, w.valid_from_utc, w.valid_to_utc, w.issued_at_utc, nowIso));
+  sum.warningsStored = stmts.length;
+  const retire: D1PreparedStatement[] = [];
+  // Supersession: a matching UPDATE writes 0 rows on quiet runs. Mirrors supersedeWarnings (null issued = oldest).
+  for (const w of rel) {
+    if (!w.heading_en || !w.valid_from_utc || !w.issued_at_utc) continue;
+    retire.push(env.DB.prepare(
+      "UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND upper(trim(heading_en))=? AND valid_from_utc=? AND (issued_at_utc IS NULL OR issued_at_utc < ?)",
+    ).bind(nowIso, w.heading_en.trim().toUpperCase(), w.valid_from_utc, w.issued_at_utc));
   }
+  if (opts.reconcile) {
+    retire.push(env.DB.prepare("UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND id NOT IN (SELECT value FROM json_each(?))")
+      .bind(nowIso, JSON.stringify(rel.map((w) => w.id))));
+  }
+  const tail = [
+    env.DB.prepare("UPDATE weather_warnings SET is_active=0, updated_at_utc=? WHERE is_active=1 AND valid_to_utc < ?").bind(nowIso, nowIso),
+    env.DB.prepare("DELETE FROM weather_warnings WHERE valid_to_utc < ?").bind(new Date(Date.parse(nowIso) - 7 * 864e5).toISOString()),
+  ];
+  const results = await env.DB.batch([...stmts, ...retire, ...tail]);
+  sum.warningsDeactivated = results.slice(stmts.length, stmts.length + retire.length).reduce((n, r) => n + (r.meta?.changes ?? 0), 0);
 }
 
 export async function activeWarningsFromDb(env: Env, nowIso: string): Promise<WarningRecord[]> {
   const rows = (await env.DB.prepare(
-    "SELECT * FROM weather_warnings WHERE valid_from_utc <= ? AND valid_to_utc >= ? ORDER BY issued_at_utc DESC",
+    "SELECT * FROM weather_warnings WHERE is_active = 1 AND valid_from_utc <= ? AND valid_to_utc >= ? ORDER BY issued_at_utc DESC",
   ).bind(nowIso, nowIso).all<Record<string, string | null>>()).results;
   // Rows stored under the previous id scheme (issued|title|valid_from) can coexist with their re-keyed twin until they
   // expire: collapse identical content, keeping the latest end time.
@@ -308,7 +336,7 @@ export async function runSync(env: Env, nowMs = Date.now(), opts: SyncOptions = 
   const sum: SyncSummary = {
     ok: true, jps: "skipped", warnings: "skipped", eonet: "skipped",
     stations: 0, rainfallStations: 0, persisted: 0, stationRowsWritten: 0,
-    historyRowsWritten: 0, warningsStored: 0, eonetEvents: 0, clusters: 0, reportsPurged: 0, ms: 0, errors: [],
+    historyRowsWritten: 0, warningsStored: 0, warningsDeactivated: 0, eonetEvents: 0, clusters: 0, reportsPurged: 0, ms: 0, errors: [],
   };
 
   // 1. All upstreams concurrently; EONET is strictly fail-open and never blocks JPS or MET warnings.
@@ -353,7 +381,7 @@ export async function runSync(env: Env, nowMs = Date.now(), opts: SyncOptions = 
   else { sum.ok = false; sum.jps = "failed"; sum.errors.push(`jps: ${(jpsR.reason as Error).message}`); }
 
   if (warnR.status === "fulfilled") {
-    try { await syncWarnings(env, warnR.value, nowIso, sum); sum.warnings = "ok"; meta.warnings_last_sync_utc = nowIso; }
+    try { await syncWarnings(env, warnR.value.records, nowIso, sum, { reconcile: warnR.value.complete }); sum.warnings = "ok"; meta.warnings_last_sync_utc = nowIso; }
     catch (e) { sum.ok = false; sum.warnings = "db-error"; sum.errors.push(`warnings: ${(e as Error).message}`); }
   } else { sum.ok = false; sum.warnings = "failed"; sum.errors.push(`warnings: ${(warnR.reason as Error).message}`); }
 
