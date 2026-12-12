@@ -1,13 +1,24 @@
-# Malaysia Flash Flood Monitor (Phase 1 MVP)
+# BNJR · Malaysia flood monitor
 
-Real-time flood map for Malaysia with a Klang Valley / Selangor pilot. Runs on the Cloudflare **free tier**:
-Workers + static assets, D1, R2, KV, Cron Triggers, Turnstile.
+Real-time flood map for Malaysia, with river gauges, MET warnings, rain radar, flood forecasts, satellite context and community reports. It runs entirely on the Cloudflare **free tier**: Workers + static assets, D1, R2, KV, Cron Triggers and Turnstile.
 
-- **River gauges**: JPS Public InfoBanjir, each gauge classified `LIVE / STALE / FAULTY` before it is shown.
-- **Warnings**: MET Malaysia via `api.data.gov.my/weather/warning` (rain/thunderstorm only; marine warnings are ignored).
-- **Radar**: RainViewer past 2 h (free tier, max zoom 7), behind a provider interface (MetMalaysia V2.1 stub).
-- **Citizen reports**: Turnstile-protected, no personal data, auto cross-checked against warnings and gauges.
-- Map visitors never touch D1: a snapshot is compiled to R2 every 5 minutes.
+**Live:** https://flood-monitor.aidilzin.workers.dev
+
+> Not an official warning service. For emergencies call 999, and follow JPS, MET Malaysia and NADMA advice.
+
+## Features
+
+- **River gauges:** every JPS Public InfoBanjir water-level gauge in Malaysia. Each gauge is classified `LIVE / STALE / FAULTY` before it is shown, and colour-coded NORMAL / ALERT / WARNING / DANGER. Pilot states (Selangor, Kuala Lumpur, Putrajaya) also get a 6-hour sparkline and rise rate.
+- **Warnings:** MET Malaysia rain and thunderstorm warnings via `api.data.gov.my` (marine warnings are ignored). Multi-section warnings are parsed per clause, so each area gets the right severity.
+- **Radar:** RainViewer, covering the past 2 hours, behind a provider interface (a MetMalaysia stub is ready).
+- **Forecasts:** the MET Malaysia 7-day forecast; Open-Meteo hourly weather and wind; and a Copernicus GloFAS river-discharge flood outlook compared with the recent baseline.
+- **Satellite context:** NASA EONET open flood and severe-storm events, a NASA POWER 7-day catchment rainfall baseline, and optional NASA GIBS precipitation and flood overlays (off by default).
+- **Citizen reports:** Turnstile-protected and collecting no personal data. Reports are cross-checked against warnings and gauges into trust tiers (see below).
+- **UI:** English / Bahasa Malaysia, light and dark themes, a region picker (North, Central, South, East Coast, Sabah, Sarawak), keyboard and screen-reader support, and mobile sheets. The design tokens are in [`DESIGN.md`](DESIGN.md).
+
+## Architecture
+
+A cron trigger every 5 minutes pulls the upstreams in the Worker (a Hono API), classifies the data in memory, and diff-upserts the pilot states into D1. It then compiles a single snapshot to R2. Map visitors never touch D1: `/api/snapshot` streams that R2 object. The client is React + MapLibre GL (OpenFreeMap tiles), built by Vite and served as Workers static assets. Each upstream fetch is isolated and time-bounded, so one provider going down degrades its layer only.
 
 ## Local development
 
@@ -18,13 +29,25 @@ cp .dev.vars.example .dev.vars     # Turnstile test keys (always pass) + dev adm
 npm run types                      # wrangler types -> worker-configuration.d.ts
 npm run db:migrate:local
 npm run dev                        # http://localhost:5173
-# in another shell, build the first snapshot (cron does this every 5 min in production):
+```
+
+In another shell, put data in the local stack with one of these:
+
+```bash
+npm run seed:local                 # deterministic populated snapshot (gauges in every band, 6 h history, reports); loopback-only
+# or pull the real upstreams once (cron does this every 5 min in production):
 curl -X POST -H "Authorization: Bearer dev-sync-token-change-me" http://localhost:5173/api/admin/sync
 ```
 
+`seed:local` refuses any non-loopback URL and writes D1 with `--local` only. MET warnings and NASA EONET are still fetched live, so offline they are simply empty.
+
 Checks: `npm run typecheck`, `npm test`, `npm run build`. Benchmark the JPS parser with `JPS_BENCH=/path/to/latestreadingstrendabc.json npx vitest run tests/jps.bench.test.ts`.
 
-## Deploy to Cloudflare
+## Deploy
+
+Production deploys automatically. **Cloudflare Workers Builds is connected to this repo, so every push to `master` builds and deploys the Worker.** D1 migrations are not applied by the build: run `npm run db:migrate:remote` before pushing a commit that depends on a new migration.
+
+First-time setup for your own account (fork):
 
 ```bash
 npx wrangler login
@@ -36,9 +59,20 @@ npx wrangler secret put TURNSTILE_SECRET_KEY    # real secret from the Turnstile
 npx wrangler secret put ADMIN_SYNC_TOKEN        # long random string
 # optional: npx wrangler secret put MET_API_KEY
 # set TURNSTILE_SITE_KEY (public) in wrangler.jsonc "vars" to your real site key, and add your domain to the widget
-npm run deploy
+npm run deploy                                   # or connect the repo to Workers Builds
 curl -X POST -H "Authorization: Bearer <token>" https://<your-worker>.workers.dev/api/admin/sync   # first snapshot now
 ```
+
+## Data sources and attribution
+
+| Source | Used for | Terms / attribution |
+|---|---|---|
+| [JPS Public InfoBanjir](https://publicinfobanjir.water.gov.my) | River gauge levels and thresholds | Department of Irrigation and Drainage Malaysia |
+| [MET Malaysia via data.gov.my](https://developer.data.gov.my) | Warnings, 7-day forecast | Open data, data.gov.my |
+| [RainViewer](https://www.rainviewer.com) | Rain radar | Attribution required: "Weather data by RainViewer" |
+| [Open-Meteo](https://open-meteo.com) | Hourly weather, wind, GloFAS flood API | CC BY 4.0; GloFAS data © Copernicus Emergency Management Service |
+| [NASA EONET](https://eonet.gsfc.nasa.gov), [POWER](https://power.larc.nasa.gov), [GIBS](https://earthdata.nasa.gov/gibs) | Flood and storm events, rainfall baseline, satellite overlays | NASA open data |
+| [OpenFreeMap](https://openfreemap.org) | Base map tiles | © OpenMapTiles, © OpenStreetMap contributors |
 
 ## Upstream facts (probed live, 2026-12-04)
 
@@ -87,8 +121,15 @@ No names, emails, phone numbers or raw IPs are stored in D1. For rate limiting, 
 
 ## Security headers and CSP
 
-`public/_headers` is copied into `dist/client` by `npm run build` and served by Workers static assets (verified under `vite preview`). Allowed origins: `challenges.cloudflare.com` (Turnstile script, iframe, XHR), `tiles.openfreemap.org` (style, sprite, glyphs, tiles), `tilecache.rainviewer.com` (radar tiles), `api.rainviewer.com`. `worker-src 'self' blob:` is required by MapLibre. Fonts are the system stack (no font host). `style-src 'unsafe-inline'` stays because MapLibre and the ui-vault components set inline styles. API (Worker) responses carry no CSP because they are JSON.
+`public/_headers` is copied into `dist/client` by `npm run build` and served by Workers static assets. `default-src 'none'`, with these allowed origins:
+- `challenges.cloudflare.com` (Turnstile script, iframe and XHR);
+- `tiles.openfreemap.org` (style, sprite, glyphs and tiles);
+- `tilecache.rainviewer.com` and `api.rainviewer.com` (radar);
+- `gibs.earthdata.nasa.gov` (satellite overlays);
+- `api.data.gov.my`, `api.open-meteo.com`, `flood-api.open-meteo.com`, `eonet.gsfc.nasa.gov` and `power.larc.nasa.gov`.
+
+`worker-src 'self' blob:` is required by MapLibre. The Inter font is self-hosted through `@fontsource-variable/inter` (`font-src 'self'`, no font CDN). `style-src 'unsafe-inline'` stays because MapLibre and the ui-vault components set inline styles. API (Worker) responses carry no CSP because they are JSON.
 
 ## UI: ui-vault items
 
-MIT-licensed, dependency-free items vendored from https://github.com/Aidilzin/ui-vault (see `src/web/vault/README.md`): `style-fui-tactical`, `motif-hud-corner-brackets`, `motif-status-beacon-pill`, `telemetry-inline-sparkline`, `telemetry-diff-delta-pill`.
+MIT-licensed, dependency-free items vendored from https://github.com/Aidilzin/ui-vault (see [`src/web/vault/README.md`](src/web/vault/README.md)): `style-fui-tactical`, `motif-hud-corner-brackets`, `telemetry-inline-sparkline`, `telemetry-diff-delta-pill`, and `svg-ripple-pulse` (adapted, used for danger gauges).
